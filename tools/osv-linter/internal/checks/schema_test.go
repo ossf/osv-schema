@@ -6,9 +6,14 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// gjson tolerates the trailing comma and keeps it in Raw, so the schema
-// validator's parser is the first thing that rejects this record.
+// gjson tolerates the trailing comma and keeps it in Raw, so the JSON check at
+// the top of SchemaCheck is what rejects this record.
 const unparseableRecord = `{"id":"CVE-2018-5407","modified":"2024-05-29T23:34:56Z",}`
+
+// validRecord is the smallest record SchemaCheck accepts. The cases below
+// append to it, so what they test is the file continuing past the point where
+// the record ends rather than anything wrong with the record itself.
+const validRecord = `{"id":"CVE-2018-5407","modified":"2024-05-29T23:34:56Z"}`
 
 func TestSchemaCheck(t *testing.T) {
 	t.Parallel()
@@ -30,6 +35,30 @@ func TestSchemaCheck(t *testing.T) {
 		{
 			name:         "A record the schema validator cannot parse",
 			json:         &unparseable,
+			config:       &Config{},
+			wantFindings: 1,
+		},
+		{
+			name:         "A record followed by a merge conflict marker",
+			json:         parseJSON(validRecord + "\n<<<<<<< HEAD\n"),
+			config:       &Config{},
+			wantFindings: 1,
+		},
+		{
+			name:         "Two concatenated records",
+			json:         parseJSON(validRecord + validRecord),
+			config:       &Config{},
+			wantFindings: 1,
+		},
+		{
+			name:         "A truncated record",
+			json:         parseJSON(`{"id": "CVE-2018-5407", "modified":`),
+			config:       &Config{},
+			wantFindings: 1,
+		},
+		{
+			name:         "Empty input",
+			json:         parseJSON(""),
 			config:       &Config{},
 			wantFindings: 1,
 		},
