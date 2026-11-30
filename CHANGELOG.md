@@ -48,3 +48,4 @@
 - 2026-08-06 Released version 1.9.0. Add WordPress, Homebrew ecosystems; add support for wildcard package name `*`; update guidance on CVE-derived record ids.
 - 2026-09-24 Released version 1.9.1. Add Red Hat Lightwell ecosystem and `RHLW` prefix; document `Echo` ecosystem language suffixes; clarify guidance on multiple ecosystems and `GIT` entries.
 - 2026-10-13 Released version 1.9.2. Update schema docs to clarify character set constraints and semantically neutral ID guidance.
+- 2026-11-30 Released version 1.9.3. Add Raspberry Pi OS, Liberica JDK, and Liberica NIK ecosystems; add `RPI` and `GRADLE` prefixes; validate identifier character set across `id`, `aliases`, `upstream`, and `related`; update `DHI` and `KUBE` OSV formatted URLs.
