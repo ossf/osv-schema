@@ -8,7 +8,7 @@ aside:
 show_edit_on_github: true
 ---
 
-**Version 1.9.2 (October 13, 2026)**
+**Version 1.9.3 (November 30, 2026)**
 
 Original authors:
 - Oliver Chang (ochang@google.com)
