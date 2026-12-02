@@ -384,6 +384,17 @@ The defined database prefixes and their "home" databases are:
       </td>
     </tr>
     <tr>
+      <td><code>GCVE</code></td>
+      <td><a href="https://db.gcve.eu/">Global CVE (GCVE) Vulnerability Database</a></td>
+      <td>
+        <ul>
+          <li>How to contribute: <a href="https://gcve.eu/publishing-vulnerability-information/">Publishing Vulnerability Information with GCVE</a></li>
+          <li>Source URL: <code>https://db.gcve.eu/vuln/&lt;ID&gt;</code></li>
+          <li>OSV Formatted URL: <code>N/A</code></li>
+        </ul>
+      </td>
+    </tr>
+    <tr>
       <td><code>GHSA</code></td>
       <td><a href="https://github.com/github/advisory-database">GitHub Security Advisory Database</a></td>
       <td>
