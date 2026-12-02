@@ -390,7 +390,7 @@ The defined database prefixes and their "home" databases are:
         <ul>
           <li>How to contribute: <a href="https://gcve.eu/publishing-vulnerability-information/">Publishing Vulnerability Information with GCVE</a></li>
           <li>Source URL: <code>https://db.gcve.eu/vuln/&lt;ID&gt;</code></li>
-          <li>OSV Formatted URL: <code>TBD</code></li>
+          <li>OSV Formatted URL: <code>N/A</code></li>
         </ul>
       </td>
     </tr>
