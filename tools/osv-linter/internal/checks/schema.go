@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -16,9 +17,23 @@ var CheckInvalidSchema = &CheckDef{
 	Check:       SchemaCheck,
 }
 
-func SchemaCheck(json *gjson.Result, config *Config) []CheckError {
+func SchemaCheck(record *gjson.Result, config *Config) []CheckError {
+	// gjson accepts input encoding/json rejects, and keeps the whole of it in
+	// Raw, so anything past the first complete value is still here to be seen.
+	// The validator below decodes one value and ignores the rest, which would
+	// leave the record checked against part of its own file.
+	if !json.Valid([]byte(record.Raw)) {
+		var v any
+		err := json.Unmarshal([]byte(record.Raw), &v)
+		return []CheckError{
+			{
+				Message: fmt.Sprintf("Record is not valid JSON: %v", err),
+			},
+		}
+	}
+
 	schemaLoader := gojsonschema.NewBytesLoader(schema.LoadedSchema)
-	documentLoader := gojsonschema.NewStringLoader(json.Raw)
+	documentLoader := gojsonschema.NewStringLoader(record.Raw)
 
 	result, err := gojsonschema.Validate(schemaLoader, documentLoader)
 	if err != nil {
