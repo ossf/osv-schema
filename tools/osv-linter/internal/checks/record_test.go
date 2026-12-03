@@ -215,6 +215,99 @@ func TestIDCheck(t *testing.T) {
 	}
 }
 
+func TestReferencedIDsCheck(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		jsonData     string
+		wantFindings []CheckError
+	}{
+		{
+			name:         "Valid aliases, upstream, and related IDs",
+			jsonData:     `{"id": "CVE-2023-0001", "aliases": ["SNYK-JS-YARN-537806", "GHSA-xxxx-yyyy-zzzz"], "upstream": ["GO:stdlib-1.2.3_beta"], "related": ["DSA-3029-1"]}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "Fields missing",
+			jsonData:     `{"id": "CVE-2023-0001"}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "Null aliases and empty arrays",
+			jsonData:     `{"id": "CVE-2023-0001", "aliases": null, "upstream": [], "related": []}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "Non-string array entries are ignored",
+			jsonData:     `{"id": "CVE-2023-0001", "aliases": [123, null, "CVE-2023-0002"], "upstream": [true], "related": [{}]}`,
+			wantFindings: nil,
+		},
+		{
+			name:     "Alias with trailing comma (GHSA)",
+			jsonData: `{"id": "GHSA-jf66-3q76-h5p5", "aliases": ["GHSA-jf66-3q76-h5p5,"]}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Aliases: alias "GHSA-jf66-3q76-h5p5," contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+			},
+		},
+		{
+			name:     "Alias with trailing comma (SNYK)",
+			jsonData: `{"id": "GHSA-5xf4-f2fq-f69j", "aliases": ["SNYK-JS-YARN-537806,"]}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Aliases: alias "SNYK-JS-YARN-537806," contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+			},
+		},
+		{
+			name:     "Alias with leading and trailing spaces",
+			jsonData: `{"id": "DRUPAL-CONTRIB-2026-040", "aliases": [" CVE-2026-49977 "]}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Aliases: alias " CVE-2026-49977 " contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+			},
+		},
+		{
+			name:     "Empty string alias",
+			jsonData: `{"id": "CVE-2023-0001", "aliases": [""]}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Aliases: alias "" contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+			},
+		},
+		{
+			name:     "Invalid upstream entries",
+			jsonData: `{"id": "CVE-2026-0002", "upstream": ["CVE-2026-0001,", "UP 001"]}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Upstream: upstream "CVE-2026-0001," contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+				{Message: `Invalid Upstream: upstream "UP 001" contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+			},
+		},
+		{
+			name:     "Invalid related entries",
+			jsonData: `{"id": "CVE-2024-3566", "related": ["VU#123335", "REL/001"]}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Related: related "VU#123335" contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+				{Message: `Invalid Related: related "REL/001" contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+			},
+		},
+		{
+			name:     "Multiple findings across aliases, upstream, and related",
+			jsonData: `{"id": "CVE-2026-0001", "aliases": ["CVE-2026-0002,"], "upstream": ["UP 001"], "related": ["VU#123335"]}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Aliases: alias "CVE-2026-0002," contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+				{Message: `Invalid Upstream: upstream "UP 001" contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+				{Message: `Invalid Related: related "VU#123335" contains characters outside the permitted set [a-zA-Z0-9:_.-]`},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jsonResult := gjson.Parse(tt.jsonData)
+			gotFindings := ReferencedIDsCheck(&jsonResult, &Config{Verbose: true})
+			if diff := cmp.Diff(tt.wantFindings, gotFindings, cmpopts.EquateErrors()); diff != "" {
+				t.Errorf("ReferencedIDsCheck() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestUpstreamCheck(t *testing.T) {
 	t.Parallel()
 
@@ -288,6 +381,137 @@ func TestUpstreamCheck(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantFindings, gotFindings, opts...); diff != "" {
 				t.Errorf("UpstreamCheck() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestTimestampOrderCheck(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		jsonData     string
+		wantFindings []CheckError
+	}{
+		{
+			name:         "published before modified",
+			jsonData:     `{"modified": "2024-02-01T00:00:00Z", "published": "2024-01-01T00:00:00Z"}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "published equal to modified",
+			jsonData:     `{"modified": "2024-01-01T00:00:00Z", "published": "2024-01-01T00:00:00Z"}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "fractional seconds compare by time, not text",
+			jsonData:     `{"modified": "2024-01-01T00:00:00.5Z", "published": "2024-01-01T00:00:00.123456Z"}`,
+			wantFindings: nil,
+		},
+		{
+			name:     "published after modified",
+			jsonData: `{"modified": "2024-01-01T00:00:00Z", "published": "2024-03-01T00:00:00Z"}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Timestamps: published "2024-03-01T00:00:00Z" is later than modified "2024-01-01T00:00:00Z"`},
+			},
+		},
+		{
+			name:     "withdrawn after modified",
+			jsonData: `{"modified": "2024-01-01T00:00:00Z", "published": "2023-01-01T00:00:00Z", "withdrawn": "2024-01-02T00:00:00Z"}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Timestamps: withdrawn "2024-01-02T00:00:00Z" is later than modified "2024-01-01T00:00:00Z"`},
+			},
+		},
+		{
+			name:         "missing modified is left to the schema check",
+			jsonData:     `{"published": "2024-03-01T00:00:00Z"}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "unparseable published is left to the schema check",
+			jsonData:     `{"modified": "2024-01-01T00:00:00Z", "published": "yesterday"}`,
+			wantFindings: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jsonResult := gjson.Parse(tt.jsonData)
+			gotFindings := TimestampOrderCheck(&jsonResult, &Config{Verbose: true})
+			if diff := cmp.Diff(tt.wantFindings, gotFindings, cmpopts.EquateErrors()); diff != "" {
+				t.Errorf("TimestampOrderCheck() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestAffectedHasVersionsCheck(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		jsonData     string
+		wantFindings []CheckError
+	}{
+		{
+			name:         "package with ranges",
+			jsonData:     `{"affected": [{"package": {"ecosystem": "PyPI", "name": "foo"}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}]}]}]}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "package with versions",
+			jsonData:     `{"affected": [{"package": {"ecosystem": "PyPI", "name": "foo"}, "versions": ["1.0.0"]}]}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "entry without package is not checked",
+			jsonData:     `{"affected": [{"database_specific": {"note": "unmapped"}}]}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "GIT range without package",
+			jsonData:     `{"affected": [{"ranges": [{"type": "GIT", "repo": "https://example.com/repo", "events": [{"introduced": "0"}]}]}]}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "null package is left to the schema check",
+			jsonData:     `{"affected": [{"package": null}]}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "no affected field",
+			jsonData:     `{"id": "TEST-1"}`,
+			wantFindings: nil,
+		},
+		{
+			name:     "package with neither",
+			jsonData: `{"affected": [{"package": {"ecosystem": "npm", "name": "bar"}}]}`,
+			wantFindings: []CheckError{
+				{Message: "Invalid Affected: affected[0] (npm/bar) has no ranges or versions, so it matches no version"},
+			},
+		},
+		{
+			name:     "multiple entries with neither",
+			jsonData: `{"affected": [{"package": {"ecosystem": "npm", "name": "bar"}}, {"package": {"ecosystem": "PyPI", "name": "foo"}, "versions": ["1.0.0"]}, {"package": {"ecosystem": "Go", "name": "example.com/baz"}}]}`,
+			wantFindings: []CheckError{
+				{Message: "Invalid Affected: affected[0] (npm/bar) has no ranges or versions, so it matches no version"},
+				{Message: "Invalid Affected: affected[2] (Go/example.com/baz) has no ranges or versions, so it matches no version"},
+			},
+		},
+		{
+			name:     "package with empty ranges and versions",
+			jsonData: `{"affected": [{"package": {"ecosystem": "PyPI", "name": "foo"}, "versions": ["1.0.0"]}, {"package": {"ecosystem": "npm", "name": "bar"}, "ranges": [], "versions": []}]}`,
+			wantFindings: []CheckError{
+				{Message: "Invalid Affected: affected[1] (npm/bar) has no ranges or versions, so it matches no version"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jsonResult := gjson.Parse(tt.jsonData)
+			gotFindings := AffectedHasVersionsCheck(&jsonResult, &Config{Verbose: true})
+			if diff := cmp.Diff(tt.wantFindings, gotFindings, cmpopts.EquateErrors()); diff != "" {
+				t.Errorf("AffectedHasVersionsCheck() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

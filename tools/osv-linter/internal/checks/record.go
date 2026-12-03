@@ -3,11 +3,13 @@ package checks
 import (
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/tidwall/gjson"
 )
 
-// validIDPattern is the set of characters permitted in an OSV record id.
+// validIDPattern is the set of characters permitted in OSV vulnerability
+// identifiers (id, aliases, upstream, and related).
 // Restricting ids to this ASCII subset avoids the need for URL encoding and
 // prevents shell-scripting errors caused by spaces or other punctuation.
 var validIDPattern = regexp.MustCompile(`^[a-zA-Z0-9:_.-]+$`)
@@ -45,6 +47,27 @@ var CheckRecordHasValidID = &CheckDef{
 	Name:        "record-id-valid",
 	Description: "id field uses only permitted characters",
 	Check:       IDCheck,
+}
+
+var CheckRecordHasValidReferencedIDs = &CheckDef{
+	Code:        "REC:006",
+	Name:        "referenced-ids-valid",
+	Description: "aliases, upstream, and related fields use only permitted characters",
+	Check:       ReferencedIDsCheck,
+}
+
+var CheckRecordHasOrderedTimestamps = &CheckDef{
+	Code:        "REC:007",
+	Name:        "timestamps-ordered",
+	Description: "published and withdrawn are not later than modified",
+	Check:       TimestampOrderCheck,
+}
+
+var CheckAffectedHasVersions = &CheckDef{
+	Code:        "REC:008",
+	Name:        "affected-versions-exist",
+	Description: "every affected package lists ranges or versions",
+	Check:       AffectedHasVersionsCheck,
 }
 
 // RecordHasAffected checks if the 'affected' field exists in the JSON and is not an empty array.
@@ -154,6 +177,41 @@ func IDCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 	return findings
 }
 
+// ReferencedIDsCheck verifies that identifier entries in the 'aliases',
+// 'upstream', and 'related' fields only contain characters from the
+// permitted set (^[a-zA-Z0-9:_.-]+$).
+func ReferencedIDsCheck(json *gjson.Result, config *Config) (findings []CheckError) {
+	fields := []struct {
+		name    string
+		errType string
+		label   string
+	}{
+		{name: "aliases", errType: "Invalid Aliases", label: "alias"},
+		{name: "upstream", errType: "Invalid Upstream", label: "upstream"},
+		{name: "related", errType: "Invalid Related", label: "related"},
+	}
+
+	for _, f := range fields {
+		field := json.Get(f.name)
+		if !field.Exists() || !field.IsArray() {
+			continue
+		}
+
+		for _, entry := range field.Array() {
+			if entry.Type != gjson.String {
+				continue
+			}
+			if !validIDPattern.MatchString(entry.String()) {
+				findings = append(findings, CheckError{
+					Message: fmt.Sprintf("%s: %s %q contains characters outside the permitted set [a-zA-Z0-9:_.-]", f.errType, f.label, entry.String()),
+				})
+			}
+		}
+	}
+
+	return findings
+}
+
 func hasDuplicate(json gjson.Result) (bool, map[string]struct{}) {
 	var bugIDs []string
 	if json.IsArray() { // Check if it's actually a JSON array
@@ -170,4 +228,70 @@ func hasDuplicate(json gjson.Result) (bool, map[string]struct{}) {
 	}
 
 	return len(seen) != len(bugIDs), seen
+}
+
+// TimestampOrderCheck verifies that the 'published' and 'withdrawn' times are
+// not later than the 'modified' time, since publishing or withdrawing an entry
+// is itself a modification. Timestamps that do not parse are left to the
+// schema check.
+func TimestampOrderCheck(json *gjson.Result, config *Config) (findings []CheckError) {
+	modified, ok := parseTimestamp(json.Get("modified"))
+	if !ok {
+		return
+	}
+
+	for _, field := range []string{"published", "withdrawn"} {
+		t, ok := parseTimestamp(json.Get(field))
+		if !ok {
+			continue
+		}
+		if t.After(modified) {
+			findings = append(findings, CheckError{
+				Message: fmt.Sprintf("Invalid Timestamps: %s %q is later than modified %q", field, json.Get(field).String(), json.Get("modified").String()),
+			})
+		}
+	}
+
+	return findings
+}
+
+func parseTimestamp(value gjson.Result) (time.Time, bool) {
+	if !value.Exists() || value.Type != gjson.String {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, value.String())
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// AffectedHasVersionsCheck verifies that every 'affected' entry with a
+// 'package' also has a non-empty 'ranges' or 'versions' field. A version is
+// only affected if it is in one of the ranges or in the versions list, so an
+// entry with neither does not match any version.
+func AffectedHasVersionsCheck(json *gjson.Result, config *Config) (findings []CheckError) {
+	affected := json.Get("affected")
+	if !affected.IsArray() {
+		return
+	}
+
+	for i, entry := range affected.Array() {
+		pkg := entry.Get("package")
+		if !pkg.IsObject() {
+			continue
+		}
+		if nonEmptyArray(entry.Get("ranges")) || nonEmptyArray(entry.Get("versions")) {
+			continue
+		}
+		findings = append(findings, CheckError{
+			Message: fmt.Sprintf("Invalid Affected: affected[%d] (%s/%s) has no ranges or versions, so it matches no version", i, pkg.Get("ecosystem").String(), pkg.Get("name").String()),
+		})
+	}
+
+	return findings
+}
+
+func nonEmptyArray(value gjson.Result) bool {
+	return value.IsArray() && len(value.Array()) > 0
 }

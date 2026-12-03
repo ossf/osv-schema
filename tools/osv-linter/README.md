@@ -61,12 +61,18 @@ $ go run ./cmd/osv/ record lint --checks list
 
 Available checks:
 
+SCH:001: (conforms-to-schema): the record must conform to the OSV JSON schema
 REC:001: (affected-data-exists): every record has affected data
 REC:002: (valid-aliases): aliases field validates
 REC:003: (valid-upstream): upstream field validates
 REC:004: (valid-related): related field validates
+REC:005: (record-id-valid): id field uses only permitted characters
+REC:006: (referenced-ids-valid): aliases, upstream, and related fields use only permitted characters
+REC:007: (timestamps-ordered): published and withdrawn are not later than modified
+REC:008: (affected-versions-exist): every affected package lists ranges or versions
 RNG:001: (introduced-event-exists): every range has an introduced event
 RNG:002: (range-is-distinct): range spans multiple versions/commits
+RNG:004: (range-events-ordered): fixed and last_affected events are not lower than every introduced event
 PKG:001: (package-exists): package exists in ecosystem's registry
 PKG:002: (package-versions-exist): package versions exist in ecosystem's registry
 PKG:003: (package-purl-valid): package purl validates
@@ -86,8 +92,12 @@ ALL: all checks currently defined
         REC:003: (valid-upstream): upstream field validates
         REC:004: (valid-related): related field validates
         REC:005: (record-id-valid): id field uses only permitted characters
+        REC:006: (referenced-ids-valid): aliases, upstream, and related fields use only permitted characters
+        REC:007: (timestamps-ordered): published and withdrawn are not later than modified
+        REC:008: (affected-versions-exist): every affected package lists ranges or versions
         RNG:001: (introduced-event-exists): every range has an introduced event
         RNG:002: (range-is-distinct): range spans multiple versions/commits
+        RNG:004: (range-events-ordered): fixed and last_affected events are not lower than every introduced event
         PKG:001: (package-exists): package exists in ecosystem's registry
         PKG:002: (package-versions-exist): package versions exist in ecosystem's registry
         PKG:003: (package-purl-valid): package purl validates
@@ -99,8 +109,12 @@ offline: Checks that do not have remote data dependencies. These can be run with
         REC:003: (valid-upstream): upstream field validates
         REC:004: (valid-related): related field validates
         REC:005: (record-id-valid): id field uses only permitted characters
+        REC:006: (referenced-ids-valid): aliases, upstream, and related fields use only permitted characters
+        REC:007: (timestamps-ordered): published and withdrawn are not later than modified
+        REC:008: (affected-versions-exist): every affected package lists ranges or versions
         RNG:001: (introduced-event-exists): every range has an introduced event
         RNG:002: (range-is-distinct): range spans multiple versions/commits
+        RNG:004: (range-events-ordered): fixed and last_affected events are not lower than every introduced event
         PKG:003: (package-purl-valid): package purl validates
 
 fatal: Checks considered critical. Failures indicate fundamental issues with the OSV record.

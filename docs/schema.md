@@ -8,7 +8,7 @@ aside:
 show_edit_on_github: true
 ---
 
-**Version 1.9.2 (October 13, 2026)**
+**Version 1.9.3 (November 30, 2026)**
 
 Original authors:
 - Oliver Chang (ochang@google.com)
@@ -151,13 +151,13 @@ by OSV.dev, allowing external records to be schema-compliant. For example:
 
 ### Character set constraints
 
-To ensure maximum compatibility with CLI tools, shell scripts, URL routing, and filesystem storage, the `id` field must strictly use ASCII characters matching the regular expression:
+To ensure maximum compatibility with CLI tools, shell scripts, URL routing, and filesystem storage, vulnerability identifiers in the `id` field, as well as entries in `aliases`, `upstream`, and `related`, must strictly use ASCII characters matching the regular expression:
 
 ```
 ^[a-zA-Z0-9:_.-]+$
 ```
 
-Only alphanumeric characters (`a-z`, `A-Z`, `0-9`) and `:`, `-`, `_`, and `.` are permitted. Characters outside this set (such as spaces, slashes `/`, backslashes `\`, parentheses, or exclamation marks) are not allowed.
+Only alphanumeric characters (`a-z`, `A-Z`, `0-9`) and `:`, `-`, `_`, and `.` are permitted. Characters outside this set (such as spaces, commas `,`, slashes `/`, backslashes `\`, parentheses, or exclamation marks) are not allowed.
 
 ### Semantically neutral ids
 
@@ -274,8 +274,8 @@ The defined database prefixes and their "home" databases are:
       </td>
     </tr>
     <tr>
-      <td><code>CleanStart</code></td>
-      <td><a href="https://github.com/cleanstart-dev/cleanstart-security-advisories"></a></td>
+      <td><code>CLEANSTART</code></td>
+      <td><a href="https://github.com/cleanstart-dev/cleanstart-security-advisories">CleanStart Security Advisories</a></td>
       <td>
         <ul>
           <li>How to contribute:<code>https://github.com/cleanstart-dev/cleanstart-security-advisories/issues</code></li>
@@ -324,7 +324,7 @@ The defined database prefixes and their "home" databases are:
         <ul>
           <li>How to contribute: TBD</li>
           <li>Source URL: <code>https://github.com/docker-hardened-images/advisories</code></li>
-          <li>OSV Formatted URL: <code>https://github.com/docker-hardened-images/advisories/blob/main/osv/&lt;MODULE&gt;/&lt;ID&gt;</code></li>
+          <li>OSV Formatted URL: <code>https://github.com/docker-hardened-images/advisories/blob/main/dhi/osv/&lt;YEAR&gt;/&lt;ID&gt;.json</code></li>
         </ul>
       </td>
     </tr>
@@ -384,6 +384,17 @@ The defined database prefixes and their "home" databases are:
       </td>
     </tr>
     <tr>
+      <td><code>GCVE</code></td>
+      <td><a href="https://db.gcve.eu/">Global CVE (GCVE) Vulnerability Database</a></td>
+      <td>
+        <ul>
+          <li>How to contribute: <a href="https://gcve.eu/publishing-vulnerability-information/">Publishing Vulnerability Information with GCVE</a></li>
+          <li>Source URL: <code>https://db.gcve.eu/vuln/&lt;ID&gt;</code></li>
+          <li>OSV Formatted URL: <code>N/A</code></li>
+        </ul>
+      </td>
+    </tr>
+    <tr>
       <td><code>GHSA</code></td>
       <td><a href="https://github.com/github/advisory-database">GitHub Security Advisory Database</a></td>
       <td>
@@ -402,6 +413,17 @@ The defined database prefixes and their "home" databases are:
           <li>How to contribute: <a href="https://github.com/golang/vulndb/issues/new/choose">https://github.com/golang/vulndb/issues/new/choose</a></li>
           <li>Source URL: <code>https://pkg.go.dev/vuln/&lt;ID&gt;</code></li>
           <li>OSV Formatted URL: <code>https://vuln.go.dev/ID/&lt;ID&gt;.json</code></li>
+        </ul>
+      </td>
+    </tr>
+    <tr>
+      <td><code>GRADLE</code></td>
+      <td><a href="https://github.com/gradle/advisory-database">Gradle Advisory Database</a></td>
+      <td>
+        <ul>
+          <li>How to contribute: <a href="https://github.com/gradle/advisory-database/blob/main/CONTRIBUTING.md">https://github.com/gradle/advisory-database/blob/main/CONTRIBUTING.md</a></li>
+          <li>Source URL: <code>https://github.com/gradle/advisory-database/blob/main/advisories/&lt;YEAR&gt;/&lt;ID&gt;.json</code></li>
+          <li>OSV Formatted URL: <code>https://raw.githubusercontent.com/gradle/advisory-database/main/advisories/&lt;YEAR&gt;/&lt;ID&gt;.json</code></li>
         </ul>
       </td>
     </tr>
@@ -445,7 +467,7 @@ The defined database prefixes and their "home" databases are:
         <ul>
           <li>How to contribute: <a href="https://github.com/kubernetes-sigs/cve-feed-osv/blob/main/CONTRIBUTING.md">https://github.com/kubernetes-sigs/cve-feed-osv/blob/main/CONTRIBUTING.md</a></li>
           <li>Source URL: <code>https://kubernetes.io/docs/reference/issues-security/official-cve-feed/index.json</code></li>
-          <li>OSV Formatted URL: <code>https://raw.githubusercontent.com/kubernetes-sigs/cve-feed-osv/blob/main/vulns/&lt;ID&gt;.json</code></li>
+          <li>OSV Formatted URL: <code>https://raw.githubusercontent.com/kubernetes-sigs/cve-feed-osv/main/vulns/&lt;ID&gt;.json</code></li>
         </ul>
       </td>
     </tr>
@@ -767,9 +789,12 @@ the vulnerability has been withdrawn should go into the summary text.
 ```
 
 The `aliases` field gives a list of IDs of the same vulnerability in other
-databases, in the form of the `id` field. This allows one database to claim that
-its own entry describes the same vulnerability as one or more entries in other
-databases.
+databases, in the form of the `id` field. Entries must conform to the
+[character set constraints](#character-set-constraints), though they may come from
+external databases and do not need to start with one of the
+[defined database prefixes](#defined-database-prefixes). This allows one database to
+claim that its own entry describes the same vulnerability as one or more entries
+in other databases.
 
 Two vulnerabilities can be described as aliases if they affect any given
 software component the same way: either both vulnerabilities affect the software
@@ -797,7 +822,10 @@ vulnerabilities, `upstream` should be used.
 ```
 
 The `upstream` field gives a list of IDs of upstream vulnerabilities that are
-referred to by the vulnerability entry.
+referred to by the vulnerability entry. Entries must conform to the
+[character set constraints](#character-set-constraints), though they may reference
+external databases and do not need to start with one of the
+[defined database prefixes](#defined-database-prefixes).
 
 For example, a downstream package ecosystem (such as a Linux distribution) may
 issue its own advisories that include (possibly multiple) upstream
@@ -819,6 +847,10 @@ The `related` field gives a list of IDs of closely related vulnerabilities, such
 as:
 - A similar but completely different vulnerability.
 - Cases that do not satisfy the strict definition of `aliases` or `upstream`.
+
+Entries must conform to the [character set constraints](#character-set-constraints),
+though they may reference external databases and do not need to start with one of
+the [defined database prefixes](#defined-database-prefixes).
 
 Related vulnerabilities are symmetric but not transitive.
 
@@ -1023,6 +1055,8 @@ The defined ecosystems are:
 | `Homebrew` | The Homebrew package manager for macOS and Linux; the `name` is the formula name (e.g. `openssl@3`). Casks are not currently in scope. Without a `:<tap>` suffix the formula is assumed to come from the default `homebrew/core` tap. A version is the formula version as reported by `brew info` with an `_N` suffix when the formula revision is nonzero (e.g. `1.81.6_6`), matching the version component of a `pkg:brew` purl. The ECOSYSTEM version ordering is Homebrew's [`PkgVersion`](https://github.com/Homebrew/brew/blob/HEAD/Library/Homebrew/pkg_version.rb) comparison: the version segment compared by Homebrew's [`Version`](https://github.com/Homebrew/brew/blob/HEAD/Library/Homebrew/version.rb) class, then the numeric revision suffix. The database uses `introduced` and `fixed` boundaries. |
 | `Julia` | The Julia Programming Language ecosystem; the `name` is a registered package in the General registry. |
 | `Kubernetes` | The Kubernetes ecosystem; `name` is the Go module name associated with the relevant Kubernetes component (e.g. `k8s.io/apiserver`) |
+| `Liberica JDK` | BellSoft Liberica JDK (tarball, apk, deb, rpm, dmg/pkg, msi, COPY into any image). The ecosystem string has the mandatory `:<major>` suffix to scope the package to a particular major Java release. Example: `Liberica JDK:27`. `name` is the JDK/JRE flavor. Examples: `jre-lite`, `jdk`, `jdk-full`. |
+| `Liberica NIK` | BellSoft Liberica Native Image Kit (tarball, apk, deb, rpm, dmg/pkg, msi, COPY into any image). The ecosystem string has the mandatory `:<nik major>-<java major>` suffix to scope the package to particular major NIK and Java releases. Example: `Liberica NIK:24-23`. `name` is the flavor. Examples: `core`, `standard`, `full`. |
 | `Linux` | The Linux kernel. The only supported `name` is `Kernel`. |
 | `Mageia` | The Mageia Linux package ecosystem; the `name` is the name of the source package. The ecosystem string must have a `:<RELEASE-NUMBER>` suffix to scope the package to a particular Mageia release. Eg `Mageia:9`. |
 | `Maven` | The Maven Java package ecosystem. The `name` field is a Maven package name in the format `groupId:artifactId`. The ecosystem string might optionally have a `:<REMOTE-REPO-URL>` suffix to denote the remote repository URL that best represents the source of truth for this package, without a trailing slash (e.g. `Maven:https://maven.google.com`). If this is omitted, this is assumed to be the Maven Central repository (`https://repo.maven.apache.org/maven2`). |
