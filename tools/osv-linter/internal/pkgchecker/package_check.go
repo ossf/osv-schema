@@ -3,6 +3,7 @@ package pkgchecker
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -126,17 +127,36 @@ func existsInNuget(pkg string) bool {
 	return checkPackageExists(packageInstanceURL)
 }
 
+// opam-repository-archive holds the packages and versions that have been
+// removed from opam-repository.
+const opamArchiveRepo = "ocaml/opam-repository-archive"
+
+// Escape a package name or version for use in an opam URL path segment.
+// opam.ocaml.org serves a static directory index and decodes %2F, so "", ".",
+// ".." and anything containing "/" would resolve to an existing directory
+// and are rejected.
+func opamPathSegment(s string) (string, bool) {
+	if s == "" || s == "." || s == ".." || strings.Contains(s, "/") {
+		return "", false
+	}
+
+	return url.PathEscape(s), true
+}
+
 // Validate the existence of a package in opam.
 func existsInOpam(pkg string) bool {
-	packageInstanceURL := fmt.Sprintf("%s/%s/", EcosystemBaseURLs["opam"], pkg)
-
-	if checkPackageExists(packageInstanceURL) {
-		return true
+	pkg, ok := opamPathSegment(pkg)
+	if !ok {
+		return false
 	}
 
 	// opam.ocaml.org does not list packages that have been moved to
-	// opam-repository-archive.
-	return checkPackageExists(fmt.Sprintf("https://api.github.com/repos/ocaml/opam-repository-archive/contents/packages/%s", pkg))
+	// opam-repository-archive. The archive is checked via github.com rather
+	// than api.github.com, which has a low unauthenticated rate limit.
+	return checkAnyPackageExists(
+		fmt.Sprintf("%s/%s/", EcosystemBaseURLs["opam"], pkg),
+		fmt.Sprintf("https://github.com/%s/tree/main/packages/%s", opamArchiveRepo, pkg),
+	)
 }
 
 // Validate the existence of a package in Packagist.
@@ -192,6 +212,24 @@ func checkPackageExists(packageInstanceURL string) bool {
 	knownPackageURLs.Store(packageInstanceURL, true)
 
 	return true
+}
+
+// Check whether a package exists at any of the given URLs, in order. URLs
+// already known to exist are checked first, so a package found at a later URL
+// doesn't cost a request to the earlier ones on repeat lookups.
+func checkAnyPackageExists(packageInstanceURLs ...string) bool {
+	for _, packageInstanceURL := range packageInstanceURLs {
+		if _, ok := knownPackageURLs.Load(packageInstanceURL); ok {
+			return true
+		}
+	}
+	for _, packageInstanceURL := range packageInstanceURLs {
+		if checkPackageExists(packageInstanceURL) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func isPackageInDepsDev(ecosystem string, pkg string) bool {

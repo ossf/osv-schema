@@ -449,8 +449,38 @@ func Test_existsInOpam(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "package with a plus",
+			pkg:  "conf-g++",
+			want: true,
+		},
+		{
 			name: "non-existing package",
 			pkg:  "non-existing-package",
+			want: false,
+		},
+		{
+			name: "empty package",
+			pkg:  "",
+			want: false,
+		},
+		{
+			name: "dot package",
+			pkg:  ".",
+			want: false,
+		},
+		{
+			name: "dot dot package",
+			pkg:  "..",
+			want: false,
+		},
+		{
+			name: "package with a slash",
+			pkg:  "lwt/lwt.5.7.0",
+			want: false,
+		},
+		{
+			name: "package with a query",
+			pkg:  "lwt?foo",
 			want: false,
 		},
 	}

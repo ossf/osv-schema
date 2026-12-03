@@ -525,6 +525,22 @@ func Test_versionsExistInOpam(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "versions_with_a_plus",
+			args: args{
+				pkg:      "ocaml",
+				versions: []string{"3.07+1"},
+			},
+			wantErr: false,
+		},
+		{
+			name: "an_archived_version_with_a_plus",
+			args: args{
+				pkg:      "ocaml-variants",
+				versions: []string{"4.00.0+fp"},
+			},
+			wantErr: false,
+		},
+		{
 			name: "multiple_versions_with_one_that_does_not_exist",
 			args: args{
 				pkg:      "ocaml",
@@ -541,6 +557,14 @@ func Test_versionsExistInOpam(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "malformed_versions",
+			args: args{
+				pkg:      "lwt",
+				versions: []string{"", ".", "..", "5.7.0/..", "5.7.0?foo", "5.7.0#foo"},
+			},
+			wantErr: true,
+		},
+		{
 			name: "an_invalid_package",
 			args: args{
 				pkg:      "!",
@@ -549,7 +573,7 @@ func Test_versionsExistInOpam(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "a_package_that_does_not_exit",
+			name: "a_package_that_does_not_exist",
 			args: args{
 				pkg:      "not-a-real-package-hopefully",
 				versions: []string{"1.0.0"},
