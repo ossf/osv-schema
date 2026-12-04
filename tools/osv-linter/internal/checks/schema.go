@@ -3,6 +3,8 @@ package checks
 import (
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/ossf/osv-schema/tools/osv-linter/internal/schema"
 	"github.com/tidwall/gjson"
@@ -16,11 +18,50 @@ var CheckInvalidSchema = &CheckDef{
 	Check:       SchemaCheck,
 }
 
-func SchemaCheck(json *gjson.Result, config *Config) []CheckError {
-	schemaLoader := gojsonschema.NewBytesLoader(schema.LoadedSchema)
-	documentLoader := gojsonschema.NewStringLoader(json.Raw)
+type compiledSchema struct {
+	raw    []byte
+	schema *gojsonschema.Schema
+	err    error
+}
 
-	result, err := gojsonschema.Validate(schemaLoader, documentLoader)
+var (
+	compiledSchemaCache   atomic.Pointer[compiledSchema]
+	compiledSchemaCacheMu sync.Mutex
+)
+
+func sameBackingBytes(a, b []byte) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+func getCompiledSchema() (*gojsonschema.Schema, error) {
+	raw := schema.LoadedSchema
+	if cached := compiledSchemaCache.Load(); cached != nil && sameBackingBytes(cached.raw, raw) {
+		return cached.schema, cached.err
+	}
+
+	compiledSchemaCacheMu.Lock()
+	defer compiledSchemaCacheMu.Unlock()
+
+	raw = schema.LoadedSchema
+	if cached := compiledSchemaCache.Load(); cached != nil && sameBackingBytes(cached.raw, raw) {
+		return cached.schema, cached.err
+	}
+
+	compiled, err := gojsonschema.NewSchema(gojsonschema.NewBytesLoader(raw))
+	compiledSchemaCache.Store(&compiledSchema{
+		raw:    raw,
+		schema: compiled,
+		err:    err,
+	})
+	return compiled, err
+}
+
+func SchemaCheck(json *gjson.Result, config *Config) []CheckError {
+	compiled, err := getCompiledSchema()
+	var result *gojsonschema.Result
+	if err == nil {
+		result, err = compiled.Validate(gojsonschema.NewStringLoader(json.Raw))
+	}
 	if err != nil {
 		// The document is the record being linted, so this is a problem with
 		// the record rather than with the embedded schema. Report it instead of

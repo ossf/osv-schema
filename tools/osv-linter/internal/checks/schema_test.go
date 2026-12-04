@@ -1,7 +1,11 @@
 package checks
 
 import (
+	"strings"
+	"sync"
 	"testing"
+
+	"github.com/ossf/osv-schema/tools/osv-linter/internal/schema"
 
 	"github.com/tidwall/gjson"
 )
@@ -151,4 +155,89 @@ func TestSchemaCheck(t *testing.T) {
 			}
 		})
 	}
+}
+
+func BenchmarkSchemaCheck(b *testing.B) {
+	record := LoadTestData("../../testdata/GHSA-9v2f-6vcg-3hgv.json")
+	cfg := &Config{}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if findings := SchemaCheck(record, cfg); len(findings) != 0 {
+			b.Fatalf("unexpected findings: %v", findings)
+		}
+	}
+}
+
+func BenchmarkSchemaCheckParallel(b *testing.B) {
+	record := LoadTestData("../../testdata/GHSA-9v2f-6vcg-3hgv.json")
+	cfg := &Config{}
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			if findings := SchemaCheck(record, cfg); len(findings) != 0 {
+				b.Fatalf("unexpected findings: %v", findings)
+			}
+		}
+	})
+}
+
+func TestSchemaCheck_LoadedSchemaInvalidation(t *testing.T) {
+	orig := schema.LoadedSchema
+	defer func() {
+		schema.LoadedSchema = orig
+	}()
+
+	record := LoadTestData("../../testdata/GHSA-9v2f-6vcg-3hgv.json")
+	if findings := SchemaCheck(record, &Config{}); len(findings) != 0 {
+		t.Fatalf("expected compliant record under embedded schema, got %v", findings)
+	}
+
+	// Swap schema to require a field not present in the record.
+	schema.LoadedSchema = []byte(`{"type": "object", "required": ["custom_required_field"]}`)
+	findings := SchemaCheck(record, &Config{})
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, "custom_required_field") {
+		t.Fatalf("expected custom schema failure, got %v", findings)
+	}
+
+	// Swap schema to invalid JSON schema and confirm compile error is surfaced.
+	schema.LoadedSchema = []byte(`{invalid`)
+	findings = SchemaCheck(record, &Config{})
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, "Record could not be validated against the schema") {
+		t.Fatalf("expected schema compile error, got %v", findings)
+	}
+
+	// Restoring the original schema restores compliant validation.
+	schema.LoadedSchema = orig
+	if findings := SchemaCheck(record, &Config{}); len(findings) != 0 {
+		t.Fatalf("expected compliant record after restoring schema, got %v", findings)
+	}
+}
+
+func TestSchemaCheck_Concurrent(t *testing.T) {
+	valid := LoadTestData("../../testdata/GHSA-9v2f-6vcg-3hgv.json")
+	invalid := parseJSON(`{"id": "CVE-2023-0001"}`)
+	newEco := parseJSON(`{"id": "NEWDB-2026-001", "modified": "2024-05-29T23:34:56Z", "affected": [{"package": {"ecosystem": "NewEco:1.0", "name": "pkg"}, "versions": ["1.0.0"]}]}`)
+
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 50 {
+				if findings := SchemaCheck(valid, &Config{}); len(findings) != 0 {
+					t.Errorf("unexpected findings for valid record: %v", findings)
+					return
+				}
+				if findings := SchemaCheck(invalid, &Config{}); len(findings) != 1 {
+					t.Errorf("expected 1 finding for invalid record, got %d", len(findings))
+					return
+				}
+				if findings := SchemaCheck(newEco, &Config{NewEcosystem: true}); len(findings) != 0 {
+					t.Errorf("unexpected findings for NewEcosystem record: %v", findings)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
