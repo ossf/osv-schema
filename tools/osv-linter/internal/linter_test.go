@@ -2,7 +2,9 @@ package internal
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ossf/osv-schema/tools/osv-linter/internal/checks"
@@ -73,6 +75,67 @@ func TestLint_WithdrawnRecords(t *testing.T) {
 			if len(gotFindings) != tt.wantFindingsLen {
 				t.Errorf("lint(%q, {includeWithdrawn: %t}) = %d findings, want %d; findings: %v",
 					tt.filename, config.includeWithdrawn, len(gotFindings), tt.wantFindingsLen, gotFindings)
+			}
+		})
+	}
+}
+
+func TestCheckPaths(t *testing.T) {
+	validBytes, err := os.ReadFile("../testdata/GHSA-9v2f-6vcg-3hgv.json")
+	if err != nil {
+		t.Fatalf("failed to read valid testdata: %v", err)
+	}
+	invalidBytes, err := os.ReadFile("../testdata/RHSA-2022_0216.json")
+	if err != nil {
+		t.Fatalf("failed to read invalid testdata: %v", err)
+	}
+
+	rootDir := t.TempDir()
+	nestedDir := filepath.Join(rootDir, "nested")
+	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
+		t.Fatalf("failed to create nested dir: %v", err)
+	}
+
+	validFile := filepath.Join(rootDir, "valid.json")
+	invalidTop := filepath.Join(rootDir, "invalid.json")
+	invalidNested := filepath.Join(nestedDir, "nested-invalid.json")
+	nonJSON := filepath.Join(nestedDir, "notes.txt")
+
+	if err := os.WriteFile(validFile, validBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(invalidTop, invalidBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(invalidNested, invalidBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nonJSON, []byte(`{"not":"a record"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &Config{
+		checks: []*checks.CheckDef{checks.CheckRecordHasAffected},
+	}
+	missingPath := filepath.Join(rootDir, "does-not-exist.json")
+
+	for _, parallel := range []int{1, 4} {
+		t.Run(fmt.Sprintf("parallel=%d", parallel), func(t *testing.T) {
+			findings := checkPaths([]string{rootDir, missingPath}, cfg, parallel)
+			if len(findings) != 2 {
+				t.Fatalf("expected 2 files with findings, got %d: %v", len(findings), findings)
+			}
+			if _, ok := findings[invalidTop]; !ok {
+				t.Errorf("expected findings for %q", invalidTop)
+			}
+			if _, ok := findings[invalidNested]; !ok {
+				t.Errorf("expected findings for %q", invalidNested)
+			}
+			if _, ok := findings[validFile]; ok {
+				t.Errorf("did not expect findings for clean file %q", validFile)
+			}
+			if _, ok := findings[nonJSON]; ok {
+				t.Errorf("did not expect non-JSON file %q to be checked", nonJSON)
 			}
 		})
 	}
