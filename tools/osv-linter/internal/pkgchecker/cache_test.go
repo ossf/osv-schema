@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+
+	"github.com/ossf/osv-schema/tools/osv-linter/internal/faulttolerant"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -114,40 +116,35 @@ func Test_existsInMavenIsCached(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		if r.Method != http.MethodGet {
-			t.Errorf("expected GET request for Maven, got %s", r.Method)
+			t.Errorf("expected GET request, got %s", r.Method)
 		}
-		if r.URL.RawQuery == "q=g:com.example%20AND%20a:widget" {
-			_, _ = w.Write([]byte(`{"response":{"numFound":1}}`))
+		if r.URL.Path != "/widget" {
+			http.NotFound(w, r)
 			return
 		}
-		http.NotFound(w, r)
+		_, _ = w.Write([]byte(`{"response":{"numFound":1}}`))
 	}))
 	defer srv.Close()
 
-	if existsInMavenAt("no-colon-package", srv.URL, false) {
-		t.Fatal("expected package without ':' to return false")
-	}
-	if got := requests.Load(); got != 0 {
-		t.Fatalf("requests for invalid Maven package = %d, want 0", got)
-	}
-
+	widgetURL := srv.URL + "/widget"
 	for range 3 {
-		if !existsInMavenAt("com.example:widget", srv.URL, false) {
-			t.Fatal("existsInMavenAt(com.example:widget) = false, want true")
+		if !checkPackageExistsWith(widgetURL, faulttolerant.Get) {
+			t.Fatalf("checkPackageExistsWith(%q) = false, want true", widgetURL)
 		}
 	}
 	if got := requests.Load(); got != 1 {
-		t.Errorf("requests for cached Maven package = %d, want 1", got)
+		t.Errorf("requests for an existing package = %d, want 1", got)
 	}
 
 	requests.Store(0)
+	missingURL := srv.URL + "/missing"
 	for range 2 {
-		if existsInMavenAt("com.example:missing", srv.URL, false) {
-			t.Fatal("existsInMavenAt(com.example:missing) = true, want false")
+		if checkPackageExistsWith(missingURL, faulttolerant.Get) {
+			t.Fatalf("checkPackageExistsWith(%q) = true, want false", missingURL)
 		}
 	}
 	if got := requests.Load(); got != 2 {
-		t.Errorf("requests for missing Maven package = %d, want 2 (404s not cached)", got)
+		t.Errorf("requests for a missing package = %d, want 2 (failures are not cached)", got)
 	}
 }
 
@@ -175,20 +172,5 @@ func Test_versionsExistInGeneric_LazyRepoParsing(t *testing.T) {
 	}
 	if !slices.Equal(mvErr.Invalid, []string{"bad!"}) {
 		t.Errorf("MissingVersionsError.Invalid = %v, want [bad!]", mvErr.Invalid)
-	}
-}
-
-func Test_buildVersionMatcher(t *testing.T) {
-	t.Parallel()
-
-	avail := []string{"v1.0.0", "v1.2.3", "go1.24.0"}
-	single := buildVersionMatcher([]string{"v1.0.0"}, avail)
-	if !single("v1.0.0") || single("v9.9.9") {
-		t.Fatal("single-version matcher returned unexpected result")
-	}
-
-	multi := buildVersionMatcher([]string{"v1.0.0", "v1.2.3"}, avail)
-	if !multi("v1.0.0") || !multi("v1.2.3") || multi("v9.9.9") {
-		t.Fatal("multi-version matcher returned unexpected result")
 	}
 }

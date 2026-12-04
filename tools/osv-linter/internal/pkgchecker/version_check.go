@@ -22,22 +22,6 @@ var (
 	pythonNormalizationRegex = regexp.MustCompile(`[-_.]+`)
 )
 
-func buildVersionMatcher(requested, available []string) func(string) bool {
-	if len(requested) <= 1 {
-		return func(v string) bool {
-			return slices.Contains(available, v)
-		}
-	}
-	set := make(map[string]struct{}, len(available))
-	for _, v := range available {
-		set[v] = struct{}{}
-	}
-	return func(v string) bool {
-		_, ok := set[v]
-		return ok
-	}
-}
-
 // Identify a cached version list by its URL and JSON path.
 type urlAndJSONPath struct {
 	url      string
@@ -212,8 +196,6 @@ func versionsExistInGo(pkg string, versions []string) error {
 		return nil
 	}
 
-	hasVersion := buildVersionMatcher(versions, versionsInGo)
-
 	// Determine which referenced versions are missing.
 	versionsMissing := []string{}
 	for _, versionToCheckFor := range versions {
@@ -223,7 +205,7 @@ func versionsExistInGo(pkg string, versions []string) error {
 			// checking for that instead of skipping.
 			continue
 		}
-		if hasVersion(semver.Canonical("v" + versionToCheckFor)) {
+		if slices.Contains(versionsInGo, semver.Canonical("v"+versionToCheckFor)) {
 			continue
 		}
 		versionsMissing = append(versionsMissing, versionToCheckFor)
@@ -261,21 +243,19 @@ func goVersionsExist(versions []string) error {
 		return fmt.Errorf("unable to retrieve JSON for Go: %v", err)
 	}
 
-	hasVersion := buildVersionMatcher(versions, goVersions)
-
 	// Determine which referenced versions are missing.
 	versionsMissing := []string{}
 	for _, versionToCheckFor := range versions {
-		if hasVersion("go" + versionToCheckFor) {
+		if slices.Contains(goVersions, "go"+versionToCheckFor) {
 			continue
 		}
 		if semver.Prerelease("v"+versionToCheckFor) == "-0" {
 			// Coerce "1.16.0-0" to "1.16".
-			if hasVersion("go" + strings.TrimPrefix(semver.MajorMinor("v"+versionToCheckFor), "v")) {
+			if slices.Contains(goVersions, "go"+strings.TrimPrefix(semver.MajorMinor("v"+versionToCheckFor), "v")) {
 				continue
 			}
 			// Coerce "1.21.0-0" to "1.21.0".
-			if hasVersion("go" + strings.TrimPrefix(strings.TrimSuffix("v"+versionToCheckFor, semver.Prerelease("v"+versionToCheckFor)), "v")) {
+			if slices.Contains(goVersions, "go"+strings.TrimPrefix(strings.TrimSuffix("v"+versionToCheckFor, semver.Prerelease("v"+versionToCheckFor)), "v")) {
 				continue
 			}
 		}

@@ -81,48 +81,20 @@ func existsInJulia(pkg string) bool {
 
 // Validate the existence of a package in Maven.
 func existsInMaven(pkg string) bool {
-	return existsInMavenAt(pkg, EcosystemBaseURLs["Maven"], true)
-}
-
-func existsInMavenAt(pkg, baseURL string, checkDepsDev bool) bool {
 	groupID, artifactID, ok := strings.Cut(pkg, ":")
 	if !ok {
 		return false
 	}
 
-	packageInstanceURL := fmt.Sprintf("%s/?q=g:%s%%20AND%%20a:%s", baseURL, groupID, artifactID)
-	if _, ok := knownPackageURLs.Load(packageInstanceURL); ok {
+	ecosystem := "Maven"
+	if isPackageInDepsDev(ecosystem, pkg) {
 		return true
 	}
 
-	if checkDepsDev && isPackageInDepsDev("Maven", pkg) {
-		return true
-	}
+	packageInstanceURL := fmt.Sprintf("%s/?q=g:%s%%20AND%%20a:%s", EcosystemBaseURLs[ecosystem], groupID, artifactID)
 
-	return checkPackageExistsWithGet(packageInstanceURL)
-}
-
-// Makes an HTTP GET request to check package existence, caching HTTP 200 responses.
-func checkPackageExistsWithGet(packageInstanceURL string) bool {
-	if _, ok := knownPackageURLs.Load(packageInstanceURL); ok {
-		return true
-	}
 	// Needs to use GET instead of HEAD for Maven
-	resp, err := faulttolerant.Get(packageInstanceURL)
-	if err != nil {
-		return false
-	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		resp.Body.Close()
-	}()
-
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	knownPackageURLs.Store(packageInstanceURL, true)
-
-	return true
+	return checkPackageExistsWith(packageInstanceURL, faulttolerant.Get)
 }
 
 // Validate the existence of a package in npm.
@@ -191,12 +163,25 @@ var knownPackageURLs sync.Map
 
 // Makes an HTTP HEAD request to check package existence, with fault tolerance.
 func checkPackageExists(packageInstanceURL string) bool {
+	return checkPackageExistsWith(packageInstanceURL, faulttolerant.Head)
+}
+
+func checkPackageExistsWith(packageInstanceURL string, req func(string) (*http.Response, error)) bool {
 	if _, ok := knownPackageURLs.Load(packageInstanceURL); ok {
 		return true
 	}
 	// This 404's for non-existent packages.
-	resp, err := faulttolerant.Head(packageInstanceURL)
-	if err != nil || resp.StatusCode != http.StatusOK {
+	resp, err := req(packageInstanceURL)
+	if err != nil {
+		return false
+	}
+	if resp.Body != nil {
+		defer func() {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+		}()
+	}
+	if resp.StatusCode != http.StatusOK {
 		return false
 	}
 	knownPackageURLs.Store(packageInstanceURL, true)
