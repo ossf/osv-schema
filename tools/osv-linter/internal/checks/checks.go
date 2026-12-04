@@ -111,6 +111,7 @@ var Collections = []CheckCollection{
 			// Range checks
 			CheckRangeHasIntroducedEvent,
 			CheckRangeIsDistinct,
+			CheckRangeVersionsValid,
 			CheckRangeEventsOrdered,
 			// Package checks
 			CheckPackageExists,
@@ -134,6 +135,7 @@ var Collections = []CheckCollection{
 			CheckAffectedHasVersions,
 			CheckRangeHasIntroducedEvent,
 			CheckRangeIsDistinct,
+			CheckRangeVersionsValid,
 			CheckRangeEventsOrdered,
 			CheckPackagePurlValid,
 		},
