@@ -1,6 +1,8 @@
 package checks
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -40,6 +42,20 @@ func TestAffectedField(t *testing.T) {
 				json: LoadTestData("../../testdata/RHSA-2022_0216.json"),
 			},
 			wantFindings: []CheckError{{Message: "Invalid Affected: affected field cannot be null or empty"}},
+		},
+		{
+			name: "Whitespace empty affected array",
+			args: args{
+				json: parseJSON(`{"affected": [ ]}`),
+			},
+			wantFindings: []CheckError{{Message: "Invalid Affected: affected field cannot be null or empty"}},
+		},
+		{
+			name: "Null affected is left to schema check",
+			args: args{
+				json: parseJSON(`{"affected": null}`),
+			},
+			wantFindings: nil,
 		},
 	}
 	for _, tt := range tests {
@@ -499,6 +515,18 @@ func TestAffectedHasVersionsCheck(t *testing.T) {
 			},
 		},
 		{
+			name:         "package with large versions array",
+			jsonData:     makeLargeVersionsRecordJSON(500),
+			wantFindings: nil,
+		},
+		{
+			name:     "package with whitespace empty ranges and versions",
+			jsonData: `{"affected": [{"package": {"ecosystem": "npm", "name": "bar"}, "ranges": [ ], "versions": [ ]}]}`,
+			wantFindings: []CheckError{
+				{Message: "Invalid Affected: affected[0] (npm/bar) has no ranges or versions, so it matches no version"},
+			},
+		},
+		{
 			name:     "package with empty ranges and versions",
 			jsonData: `{"affected": [{"package": {"ecosystem": "PyPI", "name": "foo"}, "versions": ["1.0.0"]}, {"package": {"ecosystem": "npm", "name": "bar"}, "ranges": [], "versions": []}]}`,
 			wantFindings: []CheckError{
@@ -515,4 +543,17 @@ func TestAffectedHasVersionsCheck(t *testing.T) {
 			}
 		})
 	}
+}
+
+func makeLargeVersionsRecordJSON(numVersions int) string {
+	var sb strings.Builder
+	sb.WriteString(`{"schema_version":"1.7.0","id":"GHSA-0000-0000-0000","modified":"2024-07-03T20:05:21Z","published":"2024-07-01T21:31:15Z","affected":[{"package":{"ecosystem":"PyPI","name":"example"},"versions":[`)
+	for i := range numVersions {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		fmt.Fprintf(&sb, `"1.0.%d"`, i)
+	}
+	sb.WriteString(`]}]}`)
+	return sb.String()
 }
