@@ -80,24 +80,9 @@ func RangeIsDistinct(json *gjson.Result, config *Config) (findings []CheckError)
 				return true // keep iterating (over events)
 			})
 			// Check for overlap between collected start events and end events.
-			if len(endEvents) == 0 {
-				return true
-			}
-			if len(startEvents) > 8 && len(endEvents) > 1 {
-				startSet := make(map[string]struct{}, len(startEvents))
-				for _, startEvent := range startEvents {
-					startSet[startEvent] = struct{}{}
-				}
-				for _, endEvent := range endEvents {
-					if _, ok := startSet[endEvent]; ok {
-						findings = append(findings, CheckError{Message: fmt.Sprintf("overlapping event: %q", endEvent)})
-					}
-				}
-			} else {
-				for _, endEvent := range endEvents {
-					if slices.Contains(startEvents, endEvent) {
-						findings = append(findings, CheckError{Message: fmt.Sprintf("overlapping event: %q", endEvent)})
-					}
+			for _, endEvent := range endEvents {
+				if slices.Contains(startEvents, endEvent) {
+					findings = append(findings, CheckError{Message: fmt.Sprintf("overlapping event: %q", endEvent)})
 				}
 			}
 			return true // keep iterating (over ranges)

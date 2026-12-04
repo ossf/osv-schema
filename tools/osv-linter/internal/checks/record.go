@@ -14,18 +14,6 @@ import (
 // prevents shell-scripting errors caused by spaces or other punctuation.
 var validIDPattern = regexp.MustCompile(`^[a-zA-Z0-9:_.-]+$`)
 
-var referencedIDFields = [...]struct {
-	name    string
-	errType string
-	label   string
-}{
-	{name: "aliases", errType: "Invalid Aliases", label: "alias"},
-	{name: "upstream", errType: "Invalid Upstream", label: "upstream"},
-	{name: "related", errType: "Invalid Related", label: "related"},
-}
-
-var timestampOrderFields = [...]string{"published", "withdrawn"}
-
 var CheckRecordHasAffected = &CheckDef{
 	Code:        "REC:001",
 	Name:        "affected-data-exists",
@@ -204,23 +192,32 @@ func IDCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 // 'upstream', and 'related' fields only contain characters from the
 // permitted set (^[a-zA-Z0-9:_.-]+$).
 func ReferencedIDsCheck(json *gjson.Result, config *Config) (findings []CheckError) {
-	for _, f := range referencedIDFields {
+	fields := []struct {
+		name    string
+		errType string
+		label   string
+	}{
+		{name: "aliases", errType: "Invalid Aliases", label: "alias"},
+		{name: "upstream", errType: "Invalid Upstream", label: "upstream"},
+		{name: "related", errType: "Invalid Related", label: "related"},
+	}
+
+	for _, f := range fields {
 		field := json.Get(f.name)
 		if !field.Exists() || !field.IsArray() {
 			continue
 		}
 
-		field.ForEach(func(_, entry gjson.Result) bool {
+		for _, entry := range field.Array() {
 			if entry.Type != gjson.String {
-				return true
+				continue
 			}
 			if !validIDPattern.MatchString(entry.String()) {
 				findings = append(findings, CheckError{
 					Message: fmt.Sprintf("%s: %s %q contains characters outside the permitted set [a-zA-Z0-9:_.-]", f.errType, f.label, entry.String()),
 				})
 			}
-			return true
-		})
+		}
 	}
 
 	return findings
@@ -256,21 +253,19 @@ func hasDuplicate(json gjson.Result) (bool, map[string]struct{}) {
 // is itself a modification. Timestamps that do not parse are left to the
 // schema check.
 func TimestampOrderCheck(json *gjson.Result, config *Config) (findings []CheckError) {
-	modifiedRaw := json.Get("modified")
-	modified, ok := parseTimestamp(modifiedRaw)
+	modified, ok := parseTimestamp(json.Get("modified"))
 	if !ok {
 		return
 	}
 
-	for _, field := range timestampOrderFields {
-		raw := json.Get(field)
-		t, ok := parseTimestamp(raw)
+	for _, field := range []string{"published", "withdrawn"} {
+		t, ok := parseTimestamp(json.Get(field))
 		if !ok {
 			continue
 		}
 		if t.After(modified) {
 			findings = append(findings, CheckError{
-				Message: fmt.Sprintf("Invalid Timestamps: %s %q is later than modified %q", field, raw.String(), modifiedRaw.String()),
+				Message: fmt.Sprintf("Invalid Timestamps: %s %q is later than modified %q", field, json.Get(field).String(), json.Get("modified").String()),
 			})
 		}
 	}
@@ -315,13 +310,5 @@ func AffectedHasVersionsCheck(json *gjson.Result, config *Config) (findings []Ch
 }
 
 func nonEmptyArray(value gjson.Result) bool {
-	if !value.IsArray() {
-		return false
-	}
-	hasElem := false
-	value.ForEach(func(_, _ gjson.Result) bool {
-		hasElem = true
-		return false
-	})
-	return hasElem
+	return value.IsArray() && value.Get("0").Exists()
 }

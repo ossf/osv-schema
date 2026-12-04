@@ -1,8 +1,6 @@
 package checks
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -515,8 +513,8 @@ func TestAffectedHasVersionsCheck(t *testing.T) {
 			},
 		},
 		{
-			name:         "package with large versions array",
-			jsonData:     makeLargeVersionsRecordJSON(500),
+			name:         "package with null element in versions",
+			jsonData:     `{"affected": [{"package": {"ecosystem": "npm", "name": "bar"}, "versions": [null]}]}`,
 			wantFindings: nil,
 		},
 		{
@@ -543,17 +541,4 @@ func TestAffectedHasVersionsCheck(t *testing.T) {
 			}
 		})
 	}
-}
-
-func makeLargeVersionsRecordJSON(numVersions int) string {
-	var sb strings.Builder
-	sb.WriteString(`{"schema_version":"1.7.0","id":"GHSA-0000-0000-0000","modified":"2024-07-03T20:05:21Z","published":"2024-07-01T21:31:15Z","affected":[{"package":{"ecosystem":"PyPI","name":"example"},"versions":[`)
-	for i := range numVersions {
-		if i > 0 {
-			sb.WriteByte(',')
-		}
-		fmt.Fprintf(&sb, `"1.0.%d"`, i)
-	}
-	sb.WriteString(`]}]}`)
-	return sb.String()
 }
