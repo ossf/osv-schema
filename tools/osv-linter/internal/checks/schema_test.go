@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -151,4 +152,33 @@ func TestSchemaCheck(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSchemaCheck_Concurrent(t *testing.T) {
+	valid := LoadTestData("../../testdata/GHSA-9v2f-6vcg-3hgv.json")
+	invalid := parseJSON(`{"id": "CVE-2023-0001"}`)
+	newEco := parseJSON(`{"id": "NEWDB-2026-001", "modified": "2024-05-29T23:34:56Z", "affected": [{"package": {"ecosystem": "NewEco:1.0", "name": "pkg"}, "versions": ["1.0.0"]}]}`)
+
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 50 {
+				if findings := SchemaCheck(valid, &Config{}); len(findings) != 0 {
+					t.Errorf("unexpected findings for valid record: %v", findings)
+					return
+				}
+				if findings := SchemaCheck(invalid, &Config{}); len(findings) != 1 {
+					t.Errorf("expected 1 finding for invalid record, got %d", len(findings))
+					return
+				}
+				if findings := SchemaCheck(newEco, &Config{NewEcosystem: true}); len(findings) != 0 {
+					t.Errorf("unexpected findings for NewEcosystem record: %v", findings)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

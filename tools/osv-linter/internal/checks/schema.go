@@ -3,6 +3,7 @@ package checks
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/ossf/osv-schema/tools/osv-linter/internal/schema"
 	"github.com/tidwall/gjson"
@@ -16,11 +17,16 @@ var CheckInvalidSchema = &CheckDef{
 	Check:       SchemaCheck,
 }
 
-func SchemaCheck(json *gjson.Result, config *Config) []CheckError {
-	schemaLoader := gojsonschema.NewBytesLoader(schema.LoadedSchema)
-	documentLoader := gojsonschema.NewStringLoader(json.Raw)
+var compiledSchema = sync.OnceValues(func() (*gojsonschema.Schema, error) {
+	return gojsonschema.NewSchema(gojsonschema.NewBytesLoader(schema.LoadedSchema))
+})
 
-	result, err := gojsonschema.Validate(schemaLoader, documentLoader)
+func SchemaCheck(json *gjson.Result, config *Config) []CheckError {
+	var result *gojsonschema.Result
+	compiled, err := compiledSchema()
+	if err == nil {
+		result, err = compiled.Validate(gojsonschema.NewStringLoader(json.Raw))
+	}
 	if err != nil {
 		// The document is the record being linted, so this is a problem with
 		// the record rather than with the embedded schema. Report it instead of
