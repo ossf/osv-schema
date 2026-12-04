@@ -2,6 +2,7 @@ package pkgchecker
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -80,26 +81,20 @@ func existsInJulia(pkg string) bool {
 
 // Validate the existence of a package in Maven.
 func existsInMaven(pkg string) bool {
-	if !strings.Contains(pkg, ":") {
+	groupID, artifactID, ok := strings.Cut(pkg, ":")
+	if !ok {
 		return false
 	}
-	group_id := strings.Split(pkg, ":")[0]
-	artifact_id := strings.Split(pkg, ":")[1]
 
 	ecosystem := "Maven"
-	packageInstanceURL := fmt.Sprintf("%s/?q=g:%s%%20AND%%20a:%s", EcosystemBaseURLs[ecosystem], group_id, artifact_id)
-
 	if isPackageInDepsDev(ecosystem, pkg) {
 		return true
 	}
 
-	// Needs to use GET instead of HEAD for Maven
-	resp, err := faulttolerant.Get(packageInstanceURL)
-	if err != nil {
-		return false
-	}
+	packageInstanceURL := fmt.Sprintf("%s/?q=g:%s%%20AND%%20a:%s", EcosystemBaseURLs[ecosystem], groupID, artifactID)
 
-	return resp.StatusCode == http.StatusOK
+	// Needs to use GET instead of HEAD for Maven
+	return checkPackageExistsWith(packageInstanceURL, faulttolerant.Get)
 }
 
 // Validate the existence of a package in npm.
@@ -168,12 +163,23 @@ var knownPackageURLs sync.Map
 
 // Makes an HTTP HEAD request to check package existence, with fault tolerance.
 func checkPackageExists(packageInstanceURL string) bool {
+	return checkPackageExistsWith(packageInstanceURL, faulttolerant.Head)
+}
+
+func checkPackageExistsWith(packageInstanceURL string, req func(string) (*http.Response, error)) bool {
 	if _, ok := knownPackageURLs.Load(packageInstanceURL); ok {
 		return true
 	}
 	// This 404's for non-existent packages.
-	resp, err := faulttolerant.Head(packageInstanceURL)
-	if err != nil || resp.StatusCode != http.StatusOK {
+	resp, err := req(packageInstanceURL)
+	if err != nil {
+		return false
+	}
+	if resp.Body != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+	}
+	if resp.StatusCode != http.StatusOK {
 		return false
 	}
 	knownPackageURLs.Store(packageInstanceURL, true)

@@ -1,8 +1,11 @@
 package pkgchecker
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+
+	"github.com/ossf/osv-schema/tools/osv-linter/internal/faulttolerant"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -103,5 +106,71 @@ func Test_goModuleVersionsAreCached(t *testing.T) {
 	}
 	if got := requests.Load(); got != 2 {
 		t.Errorf("requests = %d, want 2 (one per module)", got)
+	}
+}
+
+func Test_existsInMavenIsCached(t *testing.T) {
+	t.Parallel()
+
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Method != http.MethodGet {
+			t.Errorf("expected GET request, got %s", r.Method)
+		}
+		if r.URL.Path != "/widget" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"response":{"numFound":1}}`))
+	}))
+	defer srv.Close()
+
+	widgetURL := srv.URL + "/widget"
+	for range 3 {
+		if !checkPackageExistsWith(widgetURL, faulttolerant.Get) {
+			t.Fatalf("checkPackageExistsWith(%q) = false, want true", widgetURL)
+		}
+	}
+	if got := requests.Load(); got != 1 {
+		t.Errorf("requests for an existing package = %d, want 1", got)
+	}
+
+	requests.Store(0)
+	missingURL := srv.URL + "/missing"
+	for range 2 {
+		if checkPackageExistsWith(missingURL, faulttolerant.Get) {
+			t.Fatalf("checkPackageExistsWith(%q) = true, want false", missingURL)
+		}
+	}
+	if got := requests.Load(); got != 2 {
+		t.Errorf("requests for a missing package = %d, want 2 (failures are not cached)", got)
+	}
+}
+
+func Test_versionsExistInGeneric_LazyRepoParsing(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"versions":{"1.0.0":{},"2.0.1":{},"bad!":{}}}`))
+	}))
+	defer srv.Close()
+
+	// Matching earlier repository versions stops before reaching invalid "bad!".
+	if err := versionsExistInGeneric("example", []string{"1.0.0", "2.0-1"}, "CRAN", srv.URL, "versions.@keys"); err != nil {
+		t.Fatalf("versionsExistInGeneric(valid) unexpected error = %v", err)
+	}
+
+	// Checking missing versions scans past "bad!" and surfaces it in Invalid alongside Missing.
+	err := versionsExistInGeneric("example", []string{"9.9.9", "!"}, "CRAN", srv.URL, "versions.@keys")
+	var mvErr MissingVersionsError
+	if !errors.As(err, &mvErr) {
+		t.Fatalf("expected MissingVersionsError, got %T: %v", err, err)
+	}
+	if !slices.Equal(mvErr.Missing, []string{"9.9.9", "!"}) {
+		t.Errorf("MissingVersionsError.Missing = %v, want [9.9.9 !]", mvErr.Missing)
+	}
+	if !slices.Equal(mvErr.Invalid, []string{"bad!"}) {
+		t.Errorf("MissingVersionsError.Invalid = %v, want [bad!]", mvErr.Invalid)
 	}
 }
