@@ -105,3 +105,26 @@ func Test_goModuleVersionsAreCached(t *testing.T) {
 		t.Errorf("requests = %d, want 2 (one per module)", got)
 	}
 }
+
+func Test_checkAnyPackageExistsUsesCache(t *testing.T) {
+	t.Parallel()
+
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/archive/pkg" {
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	current, archive := srv.URL+"/current/pkg", srv.URL+"/archive/pkg"
+	for range 3 {
+		if !checkAnyPackageExists(current, archive) {
+			t.Fatalf("checkAnyPackageExists(%q, %q) = false, want true", current, archive)
+		}
+	}
+	if got := requests.Load(); got != 2 {
+		t.Errorf("requests for a package at the second URL = %d, want 2 (only the first lookup misses the cache)", got)
+	}
+}
