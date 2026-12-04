@@ -176,10 +176,8 @@ func checkPackageExistsWith(packageInstanceURL string, req func(string) (*http.R
 		return false
 	}
 	if resp.Body != nil {
-		defer func() {
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-			resp.Body.Close()
-		}()
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
 	}
 	if resp.StatusCode != http.StatusOK {
 		return false
