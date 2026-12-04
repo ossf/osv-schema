@@ -53,11 +53,7 @@ func lint(content *Content, config *Config) (findings []checks.CheckError) {
 		}
 	}
 
-	checkConfig := checks.Config{
-		Verbose:      config.verbose,
-		Ecosystems:   config.ecosystems,
-		NewEcosystem: config.newEcosystem,
-	}
+	checkConfig := checks.Config{Verbose: config.verbose, Ecosystems: config.ecosystems, NewEcosystem: config.newEcosystem}
 
 	for _, check := range config.checks {
 		if config.verbose && !config.json {
