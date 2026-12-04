@@ -3,6 +3,7 @@ package faulttolerant
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -31,8 +32,12 @@ func Get(url string) (resp *http.Response, err error) {
 
 		switch r.StatusCode / 100 {
 		case 4:
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 64<<10))
+			r.Body.Close()
 			return fmt.Errorf("bad response: %v", r.StatusCode)
 		case 5:
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 64<<10))
+			r.Body.Close()
 			return retry.RetryableError(fmt.Errorf("bad response: %v", r.StatusCode))
 		default:
 			resp = r

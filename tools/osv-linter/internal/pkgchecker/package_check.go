@@ -2,6 +2,7 @@ package pkgchecker
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -80,26 +81,48 @@ func existsInJulia(pkg string) bool {
 
 // Validate the existence of a package in Maven.
 func existsInMaven(pkg string) bool {
-	if !strings.Contains(pkg, ":") {
+	return existsInMavenAt(pkg, EcosystemBaseURLs["Maven"], true)
+}
+
+func existsInMavenAt(pkg, baseURL string, checkDepsDev bool) bool {
+	groupID, artifactID, ok := strings.Cut(pkg, ":")
+	if !ok {
 		return false
 	}
-	group_id := strings.Split(pkg, ":")[0]
-	artifact_id := strings.Split(pkg, ":")[1]
 
-	ecosystem := "Maven"
-	packageInstanceURL := fmt.Sprintf("%s/?q=g:%s%%20AND%%20a:%s", EcosystemBaseURLs[ecosystem], group_id, artifact_id)
-
-	if isPackageInDepsDev(ecosystem, pkg) {
+	packageInstanceURL := fmt.Sprintf("%s/?q=g:%s%%20AND%%20a:%s", baseURL, groupID, artifactID)
+	if _, ok := knownPackageURLs.Load(packageInstanceURL); ok {
 		return true
 	}
 
+	if checkDepsDev && isPackageInDepsDev("Maven", pkg) {
+		return true
+	}
+
+	return checkPackageExistsWithGet(packageInstanceURL)
+}
+
+// Makes an HTTP GET request to check package existence, caching HTTP 200 responses.
+func checkPackageExistsWithGet(packageInstanceURL string) bool {
+	if _, ok := knownPackageURLs.Load(packageInstanceURL); ok {
+		return true
+	}
 	// Needs to use GET instead of HEAD for Maven
 	resp, err := faulttolerant.Get(packageInstanceURL)
 	if err != nil {
 		return false
 	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+	}()
 
-	return resp.StatusCode == http.StatusOK
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	knownPackageURLs.Store(packageInstanceURL, true)
+
+	return true
 }
 
 // Validate the existence of a package in npm.

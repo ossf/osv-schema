@@ -17,7 +17,26 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-var errPathNotFound = errors.New("path not found")
+var (
+	errPathNotFound          = errors.New("path not found")
+	pythonNormalizationRegex = regexp.MustCompile(`[-_.]+`)
+)
+
+func buildVersionMatcher(requested, available []string) func(string) bool {
+	if len(requested) <= 1 {
+		return func(v string) bool {
+			return slices.Contains(available, v)
+		}
+	}
+	set := make(map[string]struct{}, len(available))
+	for _, v := range available {
+		set[v] = struct{}{}
+	}
+	return func(v string) bool {
+		_, ok := set[v]
+		return ok
+	}
+}
 
 // Identify a cached version list by its URL and JSON path.
 type urlAndJSONPath struct {
@@ -84,6 +103,14 @@ func versionsExistInGeneric(
 		return fmt.Errorf("unable to retrieve JSON for %q: %v", pkg, err)
 	}
 
+	// Lazily parse repository versions on demand to avoid O(V*K) re-parsing.
+	type parsedVersion struct {
+		ver    semantic.Version
+		err    error
+		parsed bool
+	}
+	var parsedRepo []parsedVersion
+
 	// Determine which referenced versions are missing.
 	versionsMissing := []string{}
 	versionsInvalid := []string{}
@@ -96,12 +123,23 @@ func versionsExistInGeneric(
 			versionsMissing = append(versionsMissing, versionToCheckFor)
 			continue
 		}
-		for _, pkgversion := range versionsInRepository {
-			r, err := vc.CompareStr(pkgversion)
-
-			if err != nil {
+		if parsedRepo == nil {
+			parsedRepo = make([]parsedVersion, len(versionsInRepository))
+		}
+		for i, pkgversion := range versionsInRepository {
+			pv := &parsedRepo[i]
+			if !pv.parsed {
+				pv.ver, pv.err = semantic.Parse(pkgversion, eco)
+				pv.parsed = true
+			}
+			if pv.err != nil {
 				// note versions that semantic considered invalid, since that is most
 				// likely a bug in our code given the version is from the ecosystem repo
+				versionsInvalid = append(versionsInvalid, pkgversion)
+				continue
+			}
+			r, err := vc.Compare(pv.ver)
+			if err != nil {
 				versionsInvalid = append(versionsInvalid, pkgversion)
 			} else if r == 0 {
 				versionFound = true
@@ -174,6 +212,8 @@ func versionsExistInGo(pkg string, versions []string) error {
 		return nil
 	}
 
+	hasVersion := buildVersionMatcher(versions, versionsInGo)
+
 	// Determine which referenced versions are missing.
 	versionsMissing := []string{}
 	for _, versionToCheckFor := range versions {
@@ -183,7 +223,7 @@ func versionsExistInGo(pkg string, versions []string) error {
 			// checking for that instead of skipping.
 			continue
 		}
-		if slices.Contains(versionsInGo, semver.Canonical("v"+versionToCheckFor)) {
+		if hasVersion(semver.Canonical("v" + versionToCheckFor)) {
 			continue
 		}
 		versionsMissing = append(versionsMissing, versionToCheckFor)
@@ -221,19 +261,21 @@ func goVersionsExist(versions []string) error {
 		return fmt.Errorf("unable to retrieve JSON for Go: %v", err)
 	}
 
+	hasVersion := buildVersionMatcher(versions, goVersions)
+
 	// Determine which referenced versions are missing.
 	versionsMissing := []string{}
 	for _, versionToCheckFor := range versions {
-		if slices.Contains(goVersions, "go"+versionToCheckFor) {
+		if hasVersion("go" + versionToCheckFor) {
 			continue
 		}
 		if semver.Prerelease("v"+versionToCheckFor) == "-0" {
 			// Coerce "1.16.0-0" to "1.16".
-			if slices.Contains(goVersions, "go"+strings.TrimPrefix(semver.MajorMinor("v"+versionToCheckFor), "v")) {
+			if hasVersion("go" + strings.TrimPrefix(semver.MajorMinor("v"+versionToCheckFor), "v")) {
 				continue
 			}
 			// Coerce "1.21.0-0" to "1.21.0".
-			if slices.Contains(goVersions, "go"+strings.TrimPrefix(strings.TrimSuffix("v"+versionToCheckFor, semver.Prerelease("v"+versionToCheckFor)), "v")) {
+			if hasVersion("go" + strings.TrimPrefix(strings.TrimSuffix("v"+versionToCheckFor, semver.Prerelease("v"+versionToCheckFor)), "v")) {
 				continue
 			}
 		}
@@ -337,7 +379,6 @@ func versionsExistInPub(pkg string, versions []string) error {
 // Confirm that all specified versions of a package exist in PyPI.
 func versionsExistInPyPI(pkg string, versions []string) error {
 	// https://packaging.python.org/en/latest/specifications/name-normalization/
-	pythonNormalizationRegex := regexp.MustCompile(`[-_.]+`)
 	pkgNormalized := strings.ToLower(pythonNormalizationRegex.ReplaceAllString(pkg, "-"))
 	packageInstanceURL := fmt.Sprintf("%s/%s/json", EcosystemBaseURLs["PyPI"], pkgNormalized)
 
