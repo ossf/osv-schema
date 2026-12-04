@@ -516,3 +516,66 @@ func TestAffectedHasVersionsCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestAliasPrefixCheck(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		jsonData     string
+		wantFindings []CheckError
+	}{
+		{
+			name:         "Aliases from different databases",
+			jsonData:     `{"id": "GHSA-xxxx-yyyy-zzzz", "aliases": ["CVE-2023-0001", "PYSEC-2023-1"]}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "Aliases field missing",
+			jsonData:     `{"id": "GHSA-xxxx-yyyy-zzzz"}`,
+			wantFindings: nil,
+		},
+		{
+			name:     "Two aliases from the same database",
+			jsonData: `{"id": "RUSTSEC-2020-0014", "aliases": ["CVE-2020-35863", "CVE-2020-35864", "GHSA-xxxx-yyyy-zzzz"]}`,
+			wantFindings: []CheckError{
+				{Message: "Suspicious Aliases: aliases has 2 IDs from the CVE database (CVE-2020-35863, CVE-2020-35864)"},
+			},
+		},
+		{
+			name:     "Alias from the record's own database",
+			jsonData: `{"id": "MAL-2024-2362", "aliases": ["MAL-2024-2416", "GHSA-xxxx-yyyy-zzzz"]}`,
+			wantFindings: []CheckError{
+				{Message: "Suspicious Aliases: MAL-2024-2362 aliases MAL-2024-2416 from its own database"},
+			},
+		},
+		{
+			name:     "Findings are sorted by prefix",
+			jsonData: `{"id": "OSV-2023-1", "aliases": ["GHSA-aaaa-bbbb-cccc", "CVE-2023-0002", "GHSA-dddd-eeee-ffff", "CVE-2023-0001"]}`,
+			wantFindings: []CheckError{
+				{Message: "Suspicious Aliases: aliases has 2 IDs from the CVE database (CVE-2023-0002, CVE-2023-0001)"},
+				{Message: "Suspicious Aliases: aliases has 2 IDs from the GHSA database (GHSA-aaaa-bbbb-cccc, GHSA-dddd-eeee-ffff)"},
+			},
+		},
+		{
+			name:         "Duplicates and the record itself are left to REC:002",
+			jsonData:     `{"id": "CVE-2023-0001", "aliases": ["CVE-2023-0001", "GHSA-xxxx-yyyy-zzzz", "GHSA-xxxx-yyyy-zzzz"]}`,
+			wantFindings: nil,
+		},
+		{
+			name:         "IDs without a prefix are ignored",
+			jsonData:     `{"id": "CVE-2023-0001", "aliases": ["foo", "bar"]}`,
+			wantFindings: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			jsonResult := gjson.Parse(tt.jsonData)
+			gotFindings := AliasPrefixCheck(&jsonResult, &Config{Verbose: true})
+			if diff := cmp.Diff(tt.wantFindings, gotFindings, cmpopts.EquateErrors()); diff != "" {
+				t.Errorf("AliasPrefixCheck() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

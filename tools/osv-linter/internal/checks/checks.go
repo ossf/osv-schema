@@ -108,6 +108,7 @@ var Collections = []CheckCollection{
 			CheckRecordHasValidReferencedIDs,
 			CheckRecordHasOrderedTimestamps,
 			CheckAffectedHasVersions,
+			CheckAliasesHaveDistinctPrefixes,
 			// Range checks
 			CheckRangeHasIntroducedEvent,
 			CheckRangeIsDistinct,
@@ -132,6 +133,7 @@ var Collections = []CheckCollection{
 			CheckRecordHasValidReferencedIDs,
 			CheckRecordHasOrderedTimestamps,
 			CheckAffectedHasVersions,
+			CheckAliasesHaveDistinctPrefixes,
 			CheckRangeHasIntroducedEvent,
 			CheckRangeIsDistinct,
 			CheckRangeEventsOrdered,
