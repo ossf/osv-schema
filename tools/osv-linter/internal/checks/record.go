@@ -79,7 +79,7 @@ func RecordHasAffected(json *gjson.Result, config *Config) (findings []CheckErro
 	}
 
 	affectedEntries := json.Get("affected")
-	if !affectedEntries.Exists() || affectedEntries.String() == "[]" {
+	if !affectedEntries.Exists() || (affectedEntries.IsArray() && !nonEmptyArray(affectedEntries)) {
 		findings = append(findings, CheckError{Message: "Invalid Affected: affected field cannot be null or empty"})
 	}
 	return findings
@@ -87,7 +87,6 @@ func RecordHasAffected(json *gjson.Result, config *Config) (findings []CheckErro
 
 func UpstreamCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 	upstream := json.Get("upstream")
-	bug := json.Get("id")
 	if !upstream.Exists() {
 		return
 	}
@@ -96,29 +95,35 @@ func UpstreamCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 	if hasDup {
 		findings = append(findings, CheckError{Message: "Invalid Upstream: upstream should not contain duplicate entries"})
 	}
+	if len(unique) == 0 {
+		return findings
+	}
 
+	bug := json.Get("id")
 	if _, exists := unique[bug.String()]; exists {
 		findings = append(findings, CheckError{Message: "Invalid Upstream: upstream should not contain itself"})
 	}
 
 	aliases := json.Get("aliases")
 	if aliases.Exists() && aliases.IsArray() {
-		for _, bug := range aliases.Array() {
-			if _, exists := unique[bug.String()]; exists {
+		aliases.ForEach(func(_, alias gjson.Result) bool {
+			if _, exists := unique[alias.String()]; exists {
 				findings = append(findings, CheckError{Message: "Invalid Upstream: upstream should not contain aliases"})
-				break
+				return false
 			}
-		}
+			return true
+		})
 	}
 
 	related := json.Get("related")
 	if related.Exists() && related.IsArray() {
-		for _, bug := range related.Array() {
-			if _, exists := unique[bug.String()]; exists {
+		related.ForEach(func(_, rel gjson.Result) bool {
+			if _, exists := unique[rel.String()]; exists {
 				findings = append(findings, CheckError{Message: "Invalid Upstream: upstream should not contain related IDs"})
-				break
+				return false
 			}
-		}
+			return true
+		})
 	}
 
 	return findings
@@ -126,7 +131,6 @@ func UpstreamCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 
 func AliasesCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 	aliases := json.Get("aliases")
-	bug := json.Get("id")
 	if !aliases.Exists() {
 		return
 	}
@@ -135,7 +139,11 @@ func AliasesCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 	if hasDup {
 		findings = append(findings, CheckError{Message: "Invalid Aliases: aliases should not contain duplicate entries"})
 	}
+	if len(unique) == 0 {
+		return findings
+	}
 
+	bug := json.Get("id")
 	if _, exists := unique[bug.String()]; exists {
 		findings = append(findings, CheckError{Message: "Invalid Aliases: aliases should not contain itself"})
 	}
@@ -145,7 +153,6 @@ func AliasesCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 
 func RelatedCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 	related := json.Get("related")
-	bug := json.Get("id")
 	if !related.Exists() {
 		return
 	}
@@ -154,7 +161,11 @@ func RelatedCheck(json *gjson.Result, config *Config) (findings []CheckError) {
 	if hasDup {
 		findings = append(findings, CheckError{Message: "Invalid Related: Related should not contain duplicate entries"})
 	}
+	if len(unique) == 0 {
+		return findings
+	}
 
+	bug := json.Get("id")
 	if _, exists := unique[bug.String()]; exists {
 		findings = append(findings, CheckError{Message: "Invalid Related: Related should not contain itself"})
 	}
@@ -213,21 +224,28 @@ func ReferencedIDsCheck(json *gjson.Result, config *Config) (findings []CheckErr
 }
 
 func hasDuplicate(json gjson.Result) (bool, map[string]struct{}) {
-	var bugIDs []string
-	if json.IsArray() { // Check if it's actually a JSON array
-		for _, bugResult := range json.Array() {
-			bugIDs = append(bugIDs, bugResult.String())
-		}
-	} else {
+	if !json.IsArray() {
 		return false, nil
 	}
 
-	seen := make(map[string]struct{})
-	for _, bugID := range bugIDs {
-		seen[bugID] = struct{}{}
-	}
+	var (
+		seen   map[string]struct{}
+		hasDup bool
+	)
+	json.ForEach(func(_, bugResult gjson.Result) bool {
+		if seen == nil {
+			seen = make(map[string]struct{})
+		}
+		id := bugResult.String()
+		if _, exists := seen[id]; exists {
+			hasDup = true
+		} else {
+			seen[id] = struct{}{}
+		}
+		return true
+	})
 
-	return len(seen) != len(bugIDs), seen
+	return hasDup, seen
 }
 
 // TimestampOrderCheck verifies that the 'published' and 'withdrawn' times are
@@ -276,22 +294,21 @@ func AffectedHasVersionsCheck(json *gjson.Result, config *Config) (findings []Ch
 		return
 	}
 
-	for i, entry := range affected.Array() {
+	i := 0
+	affected.ForEach(func(_, entry gjson.Result) bool {
 		pkg := entry.Get("package")
-		if !pkg.IsObject() {
-			continue
+		if pkg.IsObject() && !nonEmptyArray(entry.Get("ranges")) && !nonEmptyArray(entry.Get("versions")) {
+			findings = append(findings, CheckError{
+				Message: fmt.Sprintf("Invalid Affected: affected[%d] (%s/%s) has no ranges or versions, so it matches no version", i, pkg.Get("ecosystem").String(), pkg.Get("name").String()),
+			})
 		}
-		if nonEmptyArray(entry.Get("ranges")) || nonEmptyArray(entry.Get("versions")) {
-			continue
-		}
-		findings = append(findings, CheckError{
-			Message: fmt.Sprintf("Invalid Affected: affected[%d] (%s/%s) has no ranges or versions, so it matches no version", i, pkg.Get("ecosystem").String(), pkg.Get("name").String()),
-		})
-	}
+		i++
+		return true
+	})
 
 	return findings
 }
 
 func nonEmptyArray(value gjson.Result) bool {
-	return value.IsArray() && len(value.Array()) > 0
+	return value.IsArray() && value.Get("0").Exists()
 }
