@@ -18,19 +18,15 @@ var CheckRangeHasIntroducedEvent = &CheckDef{
 // RangeHasIntroducedEvent checks for missing 'introduced' objects in events.
 func RangeHasIntroducedEvent(json *gjson.Result, config *Config) (findings []CheckError) {
 	// It is valid to not have any ranges.
-	ranges := json.Get("affected.#(ranges)")
-	if !ranges.Exists() {
-		return nil
-	}
+	json.Get("affected.#.ranges|@flatten").ForEach(func(_, rng gjson.Result) bool {
+		if !rng.Get("events.#(introduced)").Exists() {
+			findings = append(findings, CheckError{Message: "missing 'introduced' object in event"})
+		}
 
-	result := json.Get("affected.#(ranges.#(events.#(introduced)))")
+		return true
+	})
 
-	if !result.Exists() {
-		findings = append(findings, CheckError{Message: "missing 'introduced' object in event"})
-		return findings
-	}
-
-	return nil
+	return findings
 }
 
 var CheckRangeIsDistinct = &CheckDef{
