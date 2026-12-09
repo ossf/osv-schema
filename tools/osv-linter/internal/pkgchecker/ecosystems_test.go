@@ -158,6 +158,22 @@ func Test_versionsExistInGo(t *testing.T) {
 			},
 			wantErr: false,
 		},
+		{
+			name: "an +incompatible version",
+			args: args{
+				pkg:      "github.com/docker/docker",
+				versions: []string{"20.10.11+incompatible"},
+			},
+			wantErr: false,
+		},
+		{
+			name: "an +incompatible version that does not exist",
+			args: args{
+				pkg:      "github.com/docker/docker",
+				versions: []string{"20.10.99+incompatible"},
+			},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
