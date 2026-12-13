@@ -57,13 +57,15 @@ func fetchGitTags(repoURL string) ([]string, error) {
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
-		// Each ref line is "<pkt-len><sha> <ref>", and the first one also
-		// carries the capabilities after a NUL byte.
+		// Smart HTTP ref lines are "<pkt-len><sha> <ref>", and the first one
+		// also carries the capabilities after a NUL byte. Static HTTP serves
+		// the info/refs file as "<sha>\t<ref>" instead.
 		line, _, _ := strings.Cut(scanner.Text(), "\x00")
-		_, ref, ok := strings.Cut(line, " refs/tags/")
-		if !ok {
+		i := strings.Index(line, "refs/tags/")
+		if i < 1 || (line[i-1] != ' ' && line[i-1] != '\t') {
 			continue
 		}
+		ref := line[i+len("refs/tags/"):]
 		ref = strings.TrimSuffix(ref, "^{}")
 		if !seen[ref] {
 			seen[ref] = true

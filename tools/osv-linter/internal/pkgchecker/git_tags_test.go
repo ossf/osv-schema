@@ -1,6 +1,12 @@
 package pkgchecker
 
-import "testing"
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+)
 
 func Test_existsInGitHubActions(t *testing.T) {
 	t.Parallel()
@@ -153,5 +159,28 @@ func Test_versionsExistInSwiftURL(t *testing.T) {
 				t.Errorf("versionsExistInSwiftURL() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func Test_fetchGitTagsStaticHTTP(t *testing.T) {
+	t.Parallel()
+
+	// info/refs as written by git update-server-info: tab separated, with a
+	// peeled entry for the annotated tag.
+	body := "1111111111111111111111111111111111111111\trefs/heads/main\n" +
+		"2222222222222222222222222222222222222222\trefs/tags/v1.2.3\n" +
+		"3333333333333333333333333333333333333333\trefs/tags/v2.0.0\n" +
+		"4444444444444444444444444444444444444444\trefs/tags/v2.0.0^{}\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, body)
+	}))
+	defer srv.Close()
+
+	got, err := fetchGitTags(srv.URL)
+	if err != nil {
+		t.Fatalf("fetchGitTags() error = %v", err)
+	}
+	if want := []string{"v1.2.3", "v2.0.0"}; !slices.Equal(got, want) {
+		t.Errorf("fetchGitTags() = %v, want %v", got, want)
 	}
 }
