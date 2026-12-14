@@ -629,6 +629,30 @@ func Test_versionsExistInPackagist_DefaultRepo(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "package_name_with_a_dot",
+			args: args{
+				pkg:      "mtdowling/jmespath.php",
+				versions: []string{"2.6.1"},
+			},
+			wantErr: false,
+		},
+		{
+			name: "package_name_with_a_dot_and_a_version_that_does_not_exist",
+			args: args{
+				pkg:      "mtdowling/jmespath.php",
+				versions: []string{"2.6.99"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "package_name_with_uppercase_letters",
+			args: args{
+				pkg:      "Studio-42/elFinder",
+				versions: []string{"2.1.61"},
+			},
+			wantErr: false,
+		},
+		{
 			name: "an_invalid_version",
 			args: args{
 				pkg:      "composer/installers",

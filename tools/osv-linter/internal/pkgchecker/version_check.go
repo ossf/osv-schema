@@ -352,7 +352,9 @@ func versionsExistInPackagist(pkg string, versions []string, repo string) error 
 		pkg, versions,
 		"Packagist",
 		packageInstanceURL,
-		fmt.Sprintf("packages.%s.#.version", pkg),
+		// Packagist keys its metadata by lowercase name, and names can contain
+		// dots, e.g. "plotly/plotly.js".
+		fmt.Sprintf("packages.%s.#.version", gjson.Escape(strings.ToLower(pkg))),
 	)
 }
 
