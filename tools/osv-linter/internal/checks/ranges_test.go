@@ -44,6 +44,27 @@ func TestRangeHasIntroducedEvent(t *testing.T) {
 			},
 			wantFindings: []CheckError{{Message: "missing 'introduced' object in event"}},
 		},
+		{
+			name: "A range without an introduced event after one with it",
+			args: args{
+				json: parseJSON(`{"affected": [{"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "1.0"}]}]}, {"ranges": [{"type": "ECOSYSTEM", "events": [{"fixed": "2.0"}]}]}]}`),
+			},
+			wantFindings: []CheckError{{Message: "missing 'introduced' object in event"}},
+		},
+		{
+			name: "A range without an introduced event in the same affected entry",
+			args: args{
+				json: parseJSON(`{"affected": [{"ranges": [{"type": "ECOSYSTEM", "events": [{"fixed": "1.0"}]}, {"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.0"}]}]}]}`),
+			},
+			wantFindings: []CheckError{{Message: "missing 'introduced' object in event"}},
+		},
+		{
+			name: "No ranges",
+			args: args{
+				json: parseJSON(`{"affected": [{"versions": ["1.0"]}]}`),
+			},
+			wantFindings: nil,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
