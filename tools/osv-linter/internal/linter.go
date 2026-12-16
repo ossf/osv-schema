@@ -83,7 +83,7 @@ func LintCommand(cCtx *cli.Context) error {
 	// List all available checks.
 	if slices.Contains(cCtx.StringSlice("checks"), "list") {
 		fmt.Printf("Available checks:\n\n")
-		for _, check := range checks.CollectionFromName("ALL").Checks {
+		for _, check := range checks.Registry() {
 			fmt.Printf("%s: (%s): %s\n", check.Code, check.Name, check.Description)
 		}
 		return nil

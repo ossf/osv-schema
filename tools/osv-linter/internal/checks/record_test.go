@@ -567,6 +567,30 @@ func TestAliasPrefixCheck(t *testing.T) {
 			jsonData:     `{"id": "CVE-2023-0001", "aliases": ["foo", "bar"]}`,
 			wantFindings: nil,
 		},
+		{
+			name:         "Multi-segment prefixes are kept apart from their first segment",
+			jsonData:     `{"id": "ASB-A-123456", "aliases": ["ASB-2024-0001", "PUB-A-1", "PUB-2024-1"]}`,
+			wantFindings: nil,
+		},
+		{
+			name:     "Multi-segment prefix shared with the record",
+			jsonData: `{"id": "ASB-A-123456", "aliases": ["ASB-A-654321"]}`,
+			wantFindings: []CheckError{
+				{Message: "Suspicious Aliases: ASB-A-123456 aliases ASB-A-654321 from its own database"},
+			},
+		},
+		{
+			name:         "GCVE IDs from different numbering authorities",
+			jsonData:     `{"id": "CVE-2025-0001", "aliases": ["GCVE-0-2025-0001", "GCVE-1-2025-0001"]}`,
+			wantFindings: nil,
+		},
+		{
+			name:     "GCVE IDs from the same numbering authority",
+			jsonData: `{"id": "CVE-2025-0001", "aliases": ["GCVE-1-2025-0001", "GCVE-1-2025-0002"]}`,
+			wantFindings: []CheckError{
+				{Message: "Suspicious Aliases: aliases has 2 IDs from the GCVE-1 database (GCVE-1-2025-0001, GCVE-1-2025-0002)"},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -577,5 +601,27 @@ func TestAliasPrefixCheck(t *testing.T) {
 				t.Errorf("AliasPrefixCheck() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestIDPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"CVE-2023-0001":           "CVE",
+		"GHSA-xxxx-yyyy-zzzz":     "GHSA",
+		"ASB-A-123456":            "ASB-A",
+		"PUB-A-1":                 "PUB-A",
+		"openSUSE-SU-2024:0001-1": "openSUSE-SU",
+		"UBUNTU-CVE-2024-1":       "UBUNTU-CVE",
+		"GCVE-1-2025-0001":        "GCVE-1",
+		"ASB-A":                   "ASB",
+		"foo":                     "",
+		"-1":                      "",
+	}
+	for id, want := range tests {
+		if got := idPrefix(id); got != want {
+			t.Errorf("idPrefix(%q) = %q, want %q", id, got, want)
+		}
 	}
 }

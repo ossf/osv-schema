@@ -354,12 +354,36 @@ func AliasPrefixCheck(json *gjson.Result, config *Config) (findings []CheckError
 	return findings
 }
 
-// idPrefix returns the database prefix of an OSV ID, the part before the
-// first "-", or "" if the ID has no prefix.
+// idPrefix returns the database prefix of an OSV ID, or "" if the ID has no
+// prefix. The prefix is the first "-" segment plus any following segments
+// that are all uppercase letters, so "ASB-A-1234" gives "ASB-A" and
+// "openSUSE-SU-2024:1234-1" gives "openSUSE-SU". GCVE IDs carry the numbering
+// authority in the second segment ("GCVE-<GNA>-<YEAR>-<NUM>"), so it is kept
+// to tell different authorities apart.
 func idPrefix(id string) string {
-	prefix, _, found := strings.Cut(id, "-")
-	if !found {
+	segments := strings.Split(id, "-")
+	if len(segments) < 2 || segments[0] == "" {
 		return ""
 	}
-	return prefix
+	if segments[0] == "GCVE" && len(segments) > 2 {
+		return segments[0] + "-" + segments[1]
+	}
+	n := 1
+	for n < len(segments)-1 && isUpperLetters(segments[n]) {
+		n++
+	}
+	return strings.Join(segments[:n], "-")
+}
+
+// isUpperLetters reports whether s is non-empty and only has the letters A to Z.
+func isUpperLetters(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	return true
 }
