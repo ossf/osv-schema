@@ -2,6 +2,7 @@ package checks
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/google/osv-scalibr/semantic"
@@ -201,5 +202,81 @@ func RangeEventsOrdered(json *gjson.Result, config *Config) (findings []CheckErr
 		})
 		return true
 	})
+	return findings
+}
+
+var CheckRangeVersionsValid = &CheckDef{
+	Code:        "RNG:003",
+	Name:        "range-versions-valid",
+	Description: "SEMVER and GIT range events use valid versions",
+	Check:       RangeVersionsValid,
+}
+
+// semverPattern is the regular expression suggested by SemVer 2.0.0 for
+// matching a semantic version, with no leading "v".
+var semverPattern = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)` +
+	`(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?` +
+	`(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$`)
+
+// gitCommitPattern matches a full-length SHA-1 or SHA-256 Git commit hash in
+// lowercase hex, the same as the schema (SCH:001) requires.
+var gitCommitPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+var rangeEventTypes = []string{"introduced", "fixed", "last_affected", "limit"}
+
+// RangeVersionsValid checks that the event versions of SEMVER ranges are
+// SemVer 2.0.0 versions without a leading "v", and that the event versions of
+// GIT ranges are full-length commit hashes. The special values "0" for
+// introduced and "*" for limit are allowed in both. ECOSYSTEM ranges are not
+// checked, since their versions are specific to the ecosystem.
+//
+// SEMVER versions are matched strictly against the SemVer 2.0.0 regex instead
+// of osv-scalibr/semantic, which is lenient on purpose so scanners can compare
+// loose versions. A "SEMVER" range promises strict SemVer 2.0.0; records whose
+// ecosystem doesn't enforce that should use an "ECOSYSTEM" range instead.
+func RangeVersionsValid(json *gjson.Result, config *Config) (findings []CheckError) {
+	affected := json.Get("affected")
+	if !affected.IsArray() {
+		return nil
+	}
+
+	for i, entry := range affected.Array() {
+		for j, rng := range entry.Get("ranges").Array() {
+			rangeType := rng.Get("type").String()
+			var pattern *regexp.Regexp
+			var want string
+			switch rangeType {
+			case "SEMVER":
+				pattern, want = semverPattern, "a SemVer 2.0.0 version without a leading \"v\""
+			case "GIT":
+				pattern, want = gitCommitPattern, "a full-length commit hash"
+			default:
+				continue
+			}
+			for _, event := range rng.Get("events").Array() {
+				for _, eventType := range rangeEventTypes {
+					value := event.Get(eventType)
+					// Non-string values are left to SCH:001.
+					if !value.Exists() || value.Type != gjson.String {
+						continue
+					}
+					version := value.String()
+					if eventType == "introduced" && version == "0" {
+						continue
+					}
+					if eventType == "limit" && version == "*" {
+						continue
+					}
+					if pattern.MatchString(version) {
+						continue
+					}
+					findings = append(findings, CheckError{
+						Message: fmt.Sprintf("Invalid Range: affected[%d].ranges[%d] (%s) has %s %q, which is not %s", i, j, rangeType, eventType, version, want),
+					})
+				}
+			}
+		}
+	}
+
 	return findings
 }
