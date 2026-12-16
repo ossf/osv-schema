@@ -3,6 +3,8 @@ package checks
 import (
 	"fmt"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/tidwall/gjson"
@@ -68,6 +70,13 @@ var CheckAffectedHasVersions = &CheckDef{
 	Name:        "affected-versions-exist",
 	Description: "every affected package lists ranges or versions",
 	Check:       AffectedHasVersionsCheck,
+}
+
+var CheckAliasesHaveDistinctPrefixes = &CheckDef{
+	Code:        "REC:009",
+	Name:        "aliases-distinct-prefixes",
+	Description: "aliases come from different databases than each other and the record",
+	Check:       AliasPrefixCheck,
 }
 
 // RecordHasAffected checks if the 'affected' field exists in the JSON and is not an empty array.
@@ -294,4 +303,87 @@ func AffectedHasVersionsCheck(json *gjson.Result, config *Config) (findings []Ch
 
 func nonEmptyArray(value gjson.Result) bool {
 	return value.IsArray() && len(value.Array()) > 0
+}
+
+// AliasPrefixCheck flags aliases that share an ID prefix with the record or
+// with each other. A database normally fixes its own record instead of
+// aliasing another one of its records, so this usually means the aliases were
+// merged from several sources or two entries describe the same thing. There
+// can be legitimate reasons for it, so it is not part of the fatal checks.
+func AliasPrefixCheck(json *gjson.Result, config *Config) (findings []CheckError) {
+	aliases := json.Get("aliases")
+	if !aliases.IsArray() {
+		return
+	}
+
+	id := json.Get("id").String()
+	ownPrefix := idPrefix(id)
+
+	byPrefix := map[string][]string{}
+	for _, alias := range aliases.Array() {
+		if alias.Type != gjson.String || alias.String() == id {
+			continue
+		}
+		prefix := idPrefix(alias.String())
+		if prefix == "" || slices.Contains(byPrefix[prefix], alias.String()) {
+			continue
+		}
+		byPrefix[prefix] = append(byPrefix[prefix], alias.String())
+	}
+
+	prefixes := make([]string, 0, len(byPrefix))
+	for prefix := range byPrefix {
+		prefixes = append(prefixes, prefix)
+	}
+	slices.Sort(prefixes)
+
+	for _, prefix := range prefixes {
+		ids := byPrefix[prefix]
+		switch {
+		case prefix == ownPrefix:
+			findings = append(findings, CheckError{
+				Message: fmt.Sprintf("Suspicious Aliases: %s aliases %s from its own database", id, strings.Join(ids, ", ")),
+			})
+		case len(ids) > 1:
+			findings = append(findings, CheckError{
+				Message: fmt.Sprintf("Suspicious Aliases: aliases has %d IDs from the %s database (%s)", len(ids), prefix, strings.Join(ids, ", ")),
+			})
+		}
+	}
+
+	return findings
+}
+
+// idPrefix returns the database prefix of an OSV ID, or "" if the ID has no
+// prefix. The prefix is the first "-" segment plus any following segments
+// that are all uppercase letters, so "ASB-A-1234" gives "ASB-A" and
+// "openSUSE-SU-2024:1234-1" gives "openSUSE-SU". GCVE IDs carry the numbering
+// authority in the second segment ("GCVE-<GNA>-<YEAR>-<NUM>"), so it is kept
+// to tell different authorities apart.
+func idPrefix(id string) string {
+	segments := strings.Split(id, "-")
+	if len(segments) < 2 || segments[0] == "" {
+		return ""
+	}
+	if segments[0] == "GCVE" && len(segments) > 2 {
+		return segments[0] + "-" + segments[1]
+	}
+	n := 1
+	for n < len(segments)-1 && isUpperLetters(segments[n]) {
+		n++
+	}
+	return strings.Join(segments[:n], "-")
+}
+
+// isUpperLetters reports whether s is non-empty and only has the letters A to Z.
+func isUpperLetters(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	return true
 }

@@ -5,12 +5,15 @@
 // 2. add it to the `checks` array
 // 3. add it to the relevant collections defined in `checkCollections`
 //
+// Checks that shouldn't run by default go in `OptInChecks` instead of step 3.
+//
 // To add additional collections of checks:
 // 1. add to the `checkCollections` array.
 package checks
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/tidwall/gjson"
 )
@@ -72,9 +75,22 @@ type CheckCollection struct {
 	Checks      []*CheckDef
 }
 
+// Registry returns every defined check: the ones in the ALL collection plus
+// the opt-in ones that only run when asked for by code or collection.
+func Registry() []*CheckDef {
+	return slices.Concat(CollectionFromName("ALL").Checks, OptInChecks)
+}
+
+// OptInChecks are checks that can have legitimate exceptions, so they are
+// left out of ALL and offline until findings can be reported at a lower
+// severity. Run them with --checks or the "advisory" collection.
+var OptInChecks = []*CheckDef{
+	CheckAliasesHaveDistinctPrefixes,
+}
+
 // FromCode returns the check with a specific code.
 func FromCode(code string) *CheckDef {
-	for _, check := range CollectionFromName("ALL").Checks {
+	for _, check := range Registry() {
 		if check.Code == code {
 			return check
 		}
@@ -84,7 +100,7 @@ func FromCode(code string) *CheckDef {
 
 // FromName returns the check with a specific name.
 func FromName(name string) *CheckDef {
-	for _, check := range CollectionFromName("ALL").Checks {
+	for _, check := range Registry() {
 		if check.Name == name {
 			return check
 		}
@@ -95,7 +111,7 @@ func FromName(name string) *CheckDef {
 var Collections = []CheckCollection{
 	{
 		Name:        "ALL",
-		Description: "all checks currently defined",
+		Description: "all checks enabled by default",
 		Checks: []*CheckDef{
 			// Schema checks
 			CheckInvalidSchema,
@@ -150,6 +166,12 @@ var Collections = []CheckCollection{
 			CheckRecordHasValidUpstream,
 			CheckRangeIsDistinct,
 		},
+	},
+	{
+		Name: "advisory",
+		Description: "Opt-in checks that flag likely mistakes with legitimate exceptions. " +
+			"Not part of ALL or offline.",
+		Checks: OptInChecks,
 	},
 }
 

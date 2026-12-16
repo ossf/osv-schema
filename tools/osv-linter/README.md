@@ -70,6 +70,7 @@ REC:005: (record-id-valid): id field uses only permitted characters
 REC:006: (referenced-ids-valid): aliases, upstream, and related fields use only permitted characters
 REC:007: (timestamps-ordered): published and withdrawn are not later than modified
 REC:008: (affected-versions-exist): every affected package lists ranges or versions
+REC:009: (aliases-distinct-prefixes): aliases come from different databases than each other and the record
 RNG:001: (introduced-event-exists): every range has an introduced event
 RNG:002: (range-is-distinct): range spans multiple versions/commits
 RNG:003: (range-versions-valid): SEMVER and GIT range events use valid versions
@@ -86,7 +87,7 @@ $ go run ./cmd/osv/ record lint --collection list
 
 Available check collections:
 
-ALL: all checks currently defined
+ALL: all checks enabled by default
         SCH:001: (conforms-to-schema): the record must conform to the OSV JSON schema
         REC:001: (affected-data-exists): every record has affected data
         REC:002: (valid-aliases): aliases field validates
@@ -126,7 +127,12 @@ fatal: Checks considered critical. Failures indicate fundamental issues with the
         REC:002: (valid-aliases): aliases field validates
         REC:003: (valid-upstream): upstream field validates
         RNG:002: (range-is-distinct): range spans multiple versions/commits
+
+advisory: Opt-in checks that flag likely mistakes with legitimate exceptions. Not part of ALL or offline.
+        REC:009: (aliases-distinct-prefixes): aliases come from different databases than each other and the record
 ```
+
+Checks in the `advisory` collection don't run by default. Run them with `--collection advisory` or by code, e.g. `--checks REC:009`.
 
 ### Network-dependent checks
 
