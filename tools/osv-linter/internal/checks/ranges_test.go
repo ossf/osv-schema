@@ -194,6 +194,20 @@ func TestRangeVersionsValid(t *testing.T) {
 			},
 		},
 		{
+			name:     "uppercase commit hash and wildcard limits other than *",
+			jsonData: `{"affected": [{"ranges": [{"type": "GIT", "repo": "https://example.com/repo", "events": [{"introduced": "E818B74BE2170FBE957A07B0DA4401C2B694B3B8"}, {"limit": "foo*bar"}]}, {"type": "SEMVER", "events": [{"introduced": "0"}, {"limit": "v1.0*"}]}]}]}`,
+			wantFindings: []CheckError{
+				{Message: `Invalid Range: affected[0].ranges[0] (GIT) has introduced "E818B74BE2170FBE957A07B0DA4401C2B694B3B8", which is not a full-length commit hash`},
+				{Message: `Invalid Range: affected[0].ranges[0] (GIT) has limit "foo*bar", which is not a full-length commit hash`},
+				{Message: `Invalid Range: affected[0].ranges[1] (SEMVER) has limit "v1.0*", which is not a SemVer 2.0.0 version without a leading "v"`},
+			},
+		},
+		{
+			name:         "non-string versions are left to the schema",
+			jsonData:     `{"affected": [{"ranges": [{"type": "SEMVER", "events": [{"introduced": 0}, {"fixed": null}]}]}]}`,
+			wantFindings: nil,
+		},
+		{
 			name:         "no affected",
 			jsonData:     `{"id": "TEST-1"}`,
 			wantFindings: nil,
