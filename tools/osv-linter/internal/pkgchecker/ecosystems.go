@@ -10,6 +10,7 @@ import (
 var SupportedEcosystems = []string{
 	"CRAN",
 	"crates.io",
+	"GitHub Actions",
 	"Go",
 	"Hackage",
 	"Hex",
@@ -22,24 +23,26 @@ var SupportedEcosystems = []string{
 	"Pub",
 	"PyPI",
 	"RubyGems",
+	"SwiftURL",
 }
 
 // EcosystemBaseURLs maps ecosystems to their base API URLs.
 var EcosystemBaseURLs = map[string]string{
-	"CRAN":      "https://crandb.r-pkg.org/",
-	"crates.io": "https://crates.io/api/v1/crates",
-	"Go":        "https://proxy.golang.org",
-	"Hackage":   "https://hackage.haskell.org/package",
-	"Hex":       "https://hex.pm/api/packages",
-	"Julia":     "http://juliaregistries.github.io/GeneralMetadata.jl/api",
-	"Maven":     "https://search.maven.org/solrsearch/select",
-	"npm":       "https://registry.npmjs.org",
-	"NuGet":     "https://api.nuget.org/v3-flatcontainer",
-	"opam":      "https://opam.ocaml.org/packages",
-	"Packagist": "https://repo.packagist.org/p2",
-	"Pub":       "https://pub.dev/api/packages",
-	"PyPI":      "https://pypi.org/pypi",
-	"RubyGems":  "https://rubygems.org/api/v1",
+	"CRAN":           "https://crandb.r-pkg.org/",
+	"crates.io":      "https://crates.io/api/v1/crates",
+	"GitHub Actions": "https://github.com",
+	"Go":             "https://proxy.golang.org",
+	"Hackage":        "https://hackage.haskell.org/package",
+	"Hex":            "https://hex.pm/api/packages",
+	"Julia":          "http://juliaregistries.github.io/GeneralMetadata.jl/api",
+	"Maven":          "https://search.maven.org/solrsearch/select",
+	"npm":            "https://registry.npmjs.org",
+	"NuGet":          "https://api.nuget.org/v3-flatcontainer",
+	"opam":           "https://opam.ocaml.org/packages",
+	"Packagist":      "https://repo.packagist.org/p2",
+	"Pub":            "https://pub.dev/api/packages",
+	"PyPI":           "https://pypi.org/pypi",
+	"RubyGems":       "https://rubygems.org/api/v1",
 }
 
 // Dispatcher for ecosystem-specific package existence checking.
@@ -49,6 +52,8 @@ func ExistsInEcosystem(pkg string, ecosystem string, suffix string) bool {
 		return existsInCran(pkg)
 	case "crates.io":
 		return existsInCrates(pkg)
+	case "GitHub Actions":
+		return existsInGitHubActions(pkg)
 	case "Go":
 		return existsInGo(pkg)
 	case "Hackage":
@@ -73,6 +78,8 @@ func ExistsInEcosystem(pkg string, ecosystem string, suffix string) bool {
 		return existsInPyPI(pkg)
 	case "RubyGems":
 		return existsInRubyGems(pkg)
+	case "SwiftURL":
+		return existsInSwiftURL(pkg)
 	default:
 		if schema.IsEcosystem(ecosystem) {
 			return true
@@ -109,6 +116,8 @@ func VersionsExistInEcosystem(pkg string, versions []string, ecosystem string, s
 		return versionsExistInCran(pkg, versions)
 	case "crates.io":
 		return versionsExistInCrates(pkg, versions)
+	case "GitHub Actions":
+		return versionsExistInGitHubActions(pkg, versions)
 	case "Go":
 		return versionsExistInGo(pkg, versions)
 	case "Hackage":
@@ -131,6 +140,8 @@ func VersionsExistInEcosystem(pkg string, versions []string, ecosystem string, s
 		return versionsExistInPyPI(pkg, versions)
 	case "RubyGems":
 		return versionsExistInRubyGems(pkg, versions)
+	case "SwiftURL":
+		return versionsExistInSwiftURL(pkg, versions)
 	default:
 		if schema.IsEcosystem(ecosystem) {
 			return nil
