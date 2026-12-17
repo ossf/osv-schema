@@ -85,5 +85,5 @@ func resolvePackagistPackageInstanceURL(pkg string, repo string) (string, error)
 		return "", err
 	}
 
-	return strings.ReplaceAll(metadataURL, "%package%", pkg), nil
+	return strings.ReplaceAll(metadataURL, "%package%", strings.ToLower(pkg)), nil
 }
