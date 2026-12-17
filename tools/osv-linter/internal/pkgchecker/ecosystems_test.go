@@ -762,6 +762,14 @@ func Test_versionsExistInPackagist_DrupalRepo(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "package_name_with_uppercase_letters",
+			args: args{
+				pkg:      "drupal/Simple_Sitemap",
+				versions: []string{"1.3.0", "4.1.3"},
+			},
+			wantErr: false,
+		},
+		{
 			name: "multiple_versions_with_one_that_does_not_exist_on_drupal_repo",
 			args: args{
 				pkg:      "drupal/simple_sitemap",

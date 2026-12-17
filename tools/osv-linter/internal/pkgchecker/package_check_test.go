@@ -193,6 +193,12 @@ func Test_existsInPackagist(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "existing drupal repo package with uppercase letters",
+			pkg:  "drupal/Simple_Sitemap",
+			repo: "https://packages.drupal.org/8",
+			want: true,
+		},
+		{
 			name: "non-existing package",
 			pkg:  "non-existing-package",
 			want: false,
