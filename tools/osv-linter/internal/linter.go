@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,10 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"github.com/tidwall/gjson"
 
-	"golang.org/x/sync/errgroup"
 	"golang.org/x/term"
 
 	"github.com/urfave/cli/v2"
@@ -52,11 +53,12 @@ func lint(content *Content, config *Config) (findings []checks.CheckError) {
 		}
 	}
 
+	checkConfig := checks.Config{Verbose: config.verbose, Ecosystems: config.ecosystems, NewEcosystem: config.newEcosystem}
+
 	for _, check := range config.checks {
 		if config.verbose && !config.json {
 			fmt.Printf("Running %q check on %q\n", check.Name, content.filename)
 		}
-		checkConfig := checks.Config{Verbose: config.verbose, Ecosystems: config.ecosystems, NewEcosystem: config.newEcosystem}
 		checkFindings := check.Run(&record, &checkConfig)
 		if checkFindings != nil && config.verbose {
 			log.Printf("%q: %q: %#v", content.filename, check.Name, checkFindings)
@@ -132,68 +134,29 @@ func LintCommand(cCtx *cli.Context) error {
 		checksToBeRun = collection.Checks
 	}
 
-	// Figure out what files to check.
-	var filesToCheck []string
-	for _, thingToCheck := range cCtx.Args().Slice() {
-		// Special case "-" for stdin.
-		if thingToCheck == "-" {
-			filesToCheck = append(filesToCheck, "<stdin>")
-			continue
-		}
-
-		file, err := os.Open(thingToCheck)
-		if err != nil {
-			log.Printf("%v, skipping", err)
-			continue
-		}
-		defer file.Close()
-
-		fileInfo, err := file.Stat()
-		if err != nil {
-			log.Printf("%v, skipping", err)
-			continue
-		}
-
-		if fileInfo.IsDir() {
-			err := filepath.WalkDir(thingToCheck, func(f string, d fs.DirEntry, err error) error {
-				if err != nil {
-					return err
-				}
-				if !d.IsDir() && filepath.Ext(d.Name()) == ".json" {
-					filesToCheck = append(filesToCheck, f)
-				}
-				return nil
-			})
-			if err != nil {
-				log.Printf("%v, skipping", err)
-				continue
-			}
-			if cCtx.Bool("verbose") {
-				log.Printf("Found %d files in %q", len(filesToCheck), thingToCheck)
-			}
-		} else {
-			filesToCheck = append(filesToCheck, thingToCheck)
-		}
+	config := &Config{
+		verbose:          cCtx.Bool("verbose"),
+		checks:           checksToBeRun,
+		ecosystems:       cCtx.StringSlice("ecosystems"),
+		json:             cCtx.Bool("json"),
+		newEcosystem:     cCtx.Bool("new-ecosystem"),
+		includeWithdrawn: cCtx.Bool("include-withdrawn"),
 	}
 
-	// Default to stdin if no files were specified.
-	if len(filesToCheck) == 0 {
-		filesToCheck = append(filesToCheck, "<stdin>")
-	}
-
-	perFileFindings := checkFiles(cCtx, filesToCheck, checksToBeRun)
+	perFileFindings := checkPaths(cCtx.Args().Slice(), config, cCtx.Int("parallel"))
 
 	if cCtx.Bool("json") {
-		outputMap := perFileFindings
-		if outputMap == nil {
-			outputMap = make(map[string][]checks.CheckError) // Ensure a non-nil map for JSON, results in {}
-		}
-		jsonData, err := json.MarshalIndent(outputMap, "", "  ")
-		if err != nil {
+		bw := bufio.NewWriter(os.Stdout)
+		enc := json.NewEncoder(bw)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(perFileFindings); err != nil {
 			log.Printf("Error marshalling findings to JSON: %v", err)
 			return fmt.Errorf("internal error: could not format results as JSON: %w", err)
 		}
-		fmt.Println(string(jsonData))
+		if err := bw.Flush(); err != nil {
+			log.Printf("Error marshalling findings to JSON: %v", err)
+			return fmt.Errorf("internal error: could not format results as JSON: %w", err)
+		}
 	} else {
 		for filename, findings := range perFileFindings {
 			fmt.Printf("%s:\n", filename)
@@ -209,7 +172,7 @@ func LintCommand(cCtx *cli.Context) error {
 	return nil
 }
 
-func checkFile(cCtx *cli.Context, fileToCheck string, checksToBeRun []*checks.CheckDef) ([]checks.CheckError, error) {
+func checkFile(fileToCheck string, config *Config) ([]checks.CheckError, error) {
 	var recordBytes []byte
 	var err error
 	// Special case for stdin.
@@ -221,47 +184,89 @@ func checkFile(cCtx *cli.Context, fileToCheck string, checksToBeRun []*checks.Ch
 	if err != nil {
 		return nil, err
 	}
-	return lint(&Content{filename: fileToCheck, bytes: recordBytes}, &Config{
-		verbose:          cCtx.Bool("verbose"),
-		checks:           checksToBeRun,
-		ecosystems:       cCtx.StringSlice("ecosystems"),
-		json:             cCtx.Bool("json"), // Pass the JSON output mode
-		newEcosystem:     cCtx.Bool("new-ecosystem"),
-		includeWithdrawn: cCtx.Bool("include-withdrawn"),
-	}), nil
+	return lint(&Content{filename: fileToCheck, bytes: recordBytes}, config), nil
 }
 
-func checkFiles(cCtx *cli.Context, filesToCheck []string, checksToBeRun []*checks.CheckDef) map[string][]checks.CheckError {
-	foundFindings := make([][]checks.CheckError, len(filesToCheck))
+func checkPaths(paths []string, config *Config, parallel int) map[string][]checks.CheckError {
+	if parallel < 1 {
+		parallel = 1
+	}
 
-	var eg errgroup.Group
+	pathsCh := make(chan string, max(parallel*4, 64))
 
-	eg.SetLimit(cCtx.Int("parallel"))
+	var (
+		mu              sync.Mutex
+		perFileFindings = map[string][]checks.CheckError{}
+		wg              sync.WaitGroup
+	)
 
-	for i, fileToCheck := range filesToCheck {
-		eg.Go(func() error {
-			findings, err := checkFile(cCtx, fileToCheck, checksToBeRun)
+	for range parallel {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for fileToCheck := range pathsCh {
+				findings, err := checkFile(fileToCheck, config)
+				if err != nil {
+					log.Printf("%v, skipping", err)
+					continue
+				}
+				if len(findings) > 0 {
+					mu.Lock()
+					perFileFindings[fileToCheck] = findings
+					mu.Unlock()
+				}
+			}
+		}()
+	}
 
+	yielded := 0
+	for _, thingToCheck := range paths {
+		// Special case "-" for stdin.
+		if thingToCheck == "-" {
+			pathsCh <- "<stdin>"
+			yielded++
+			continue
+		}
+
+		fileInfo, err := os.Stat(thingToCheck)
+		if err != nil {
+			log.Printf("%v, skipping", err)
+			continue
+		}
+
+		if fileInfo.IsDir() {
+			dirCount := 0
+			err := filepath.WalkDir(thingToCheck, func(f string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if !d.IsDir() && filepath.Ext(d.Name()) == ".json" {
+					pathsCh <- f
+					dirCount++
+					yielded++
+				}
+				return nil
+			})
 			if err != nil {
 				log.Printf("%v, skipping", err)
-			} else if findings != nil {
-				foundFindings[i] = findings
+				continue
 			}
-
-			return nil
-		})
-	}
-
-	// errors are handled within the go routines
-	_ = eg.Wait()
-
-	perFileFindings := map[string][]checks.CheckError{}
-
-	for i, findings := range foundFindings {
-		if findings != nil {
-			perFileFindings[filesToCheck[i]] = findings
+			if config.verbose {
+				log.Printf("Found %d files in %q", dirCount, thingToCheck)
+			}
+		} else {
+			pathsCh <- thingToCheck
+			yielded++
 		}
 	}
+
+	// Default to stdin if no files were specified.
+	if yielded == 0 {
+		pathsCh <- "<stdin>"
+	}
+
+	close(pathsCh)
+	wg.Wait()
 
 	return perFileFindings
 }
