@@ -3,23 +3,48 @@ package pkgchecker
 import (
 	"bufio"
 	"fmt"
+	"mime"
 	"net/http"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/ossf/osv-schema/tools/osv-linter/internal/faulttolerant"
 )
 
-// Cache of tag lists by repository URL.
+// Cache of tags by repository URL.
 var tagsByRepoURL sync.Map
+
+type gitTags struct {
+	list []string
+	set  map[string]bool
+}
+
+// A git ref line from a static info/refs file: "<sha1 or sha256>\t<ref>".
+var staticRefLine = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})\trefs/`)
+
+// Report whether s can be used as one path segment of a repository URL.
+func repoPathSegment(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "?#@:%\\") &&
+		!strings.ContainsFunc(s, unicode.IsSpace)
+}
 
 // GitHub Actions packages are named "owner/repo", optionally followed by the
 // path of an action inside the repository, e.g. "github/codeql-action/init".
+// Only the repository is looked up, so the action path itself isn't checked
+// beyond its syntax.
 func gitHubActionsRepoURL(pkg string) (string, bool) {
 	parts := strings.Split(pkg, "/")
-	if len(parts) < 2 || parts[0] == "" || parts[1] == "" || strings.Contains(parts[0], ":") {
+	if len(parts) < 2 {
 		return "", false
+	}
+	for _, part := range parts {
+		if !repoPathSegment(part) {
+			return "", false
+		}
 	}
 
 	return fmt.Sprintf("%s/%s/%s", EcosystemBaseURLs["GitHub Actions"], parts[0], parts[1]), true
@@ -29,51 +54,79 @@ func gitHubActionsRepoURL(pkg string) (string, bool) {
 // e.g. "github.com/apple/swift-nio".
 func swiftURLRepoURL(pkg string) (string, bool) {
 	host, path, ok := strings.Cut(pkg, "/")
-	if !ok || path == "" || !strings.Contains(host, ".") || strings.Contains(host, ":") {
+	if !ok || !strings.Contains(host, ".") || strings.ContainsAny(host, "@:?#") ||
+		strings.ContainsFunc(host, unicode.IsSpace) {
+		return "", false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if !repoPathSegment(part) {
+			return "", false
+		}
+	}
+	u, err := url.Parse("https://" + pkg)
+	if err != nil || u.User != nil || u.Host != host || u.RawQuery != "" || u.Fragment != "" {
 		return "", false
 	}
 
 	return "https://" + pkg, true
 }
 
-// Fetch and cache the tags of a git repository using the smart HTTP
-// protocol's ref advertisement, which needs no API token.
-func fetchGitTags(repoURL string) ([]string, error) {
+// Fetch and cache the tags of a git repository from its info/refs, which
+// needs no API token. Servers that speak the smart HTTP protocol answer with
+// a ref advertisement, static ones serve the info/refs file as is. Anything
+// else, like an HTML login or soft-404 page, is an error.
+func fetchGitTags(repoURL string) (gitTags, error) {
 	if tags, ok := tagsByRepoURL.Load(repoURL); ok {
-		return tags.([]string), nil
+		return tags.(gitTags), nil
 	}
 
 	resp, err := faulttolerant.Get(repoURL + "/info/refs?service=git-upload-pack")
 	if err != nil {
-		return nil, err
+		return gitTags{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unable to list tags: %q for %s", resp.Status, repoURL)
+		return gitTags{}, fmt.Errorf("unable to list tags: %q for %s", resp.Status, repoURL)
+	}
+	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	smart := mediaType == "application/x-git-upload-pack-advertisement"
+	if !smart && strings.Contains(mediaType, "html") {
+		return gitTags{}, fmt.Errorf("unable to list tags: %s is not a git repository", repoURL)
 	}
 
-	tags := []string{}
-	seen := map[string]bool{}
+	tags := gitTags{list: []string{}, set: map[string]bool{}}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	first := true
 	for scanner.Scan() {
-		// Smart HTTP ref lines are "<pkt-len><sha> <ref>", and the first one
-		// also carries the capabilities after a NUL byte. Static HTTP serves
-		// the info/refs file as "<sha>\t<ref>" instead.
-		line, _, _ := strings.Cut(scanner.Text(), "\x00")
+		line := scanner.Text()
+		if smart {
+			// Smart HTTP starts with a "# service=git-upload-pack" pkt-line,
+			// then ref lines are "<pkt-len><sha> <ref>", and the first one
+			// also carries the capabilities after a NUL byte.
+			if first && !strings.HasSuffix(line, "# service=git-upload-pack") {
+				return gitTags{}, fmt.Errorf("unable to list tags: unexpected response from %s", repoURL)
+			}
+			line, _, _ = strings.Cut(line, "\x00")
+		} else if line != "" && !staticRefLine.MatchString(line) {
+			return gitTags{}, fmt.Errorf("unable to list tags: %s is not a git repository", repoURL)
+		}
+		first = false
 		i := strings.Index(line, "refs/tags/")
 		if i < 1 || (line[i-1] != ' ' && line[i-1] != '\t') {
 			continue
 		}
-		ref := line[i+len("refs/tags/"):]
-		ref = strings.TrimSuffix(ref, "^{}")
-		if !seen[ref] {
-			seen[ref] = true
-			tags = append(tags, ref)
+		ref := strings.TrimSuffix(line[i+len("refs/tags/"):], "^{}")
+		if !tags.set[ref] {
+			tags.set[ref] = true
+			tags.list = append(tags.list, ref)
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return gitTags{}, err
+	}
+	if smart && first {
+		return gitTags{}, fmt.Errorf("unable to list tags: empty response from %s", repoURL)
 	}
 	tagsByRepoURL.Store(repoURL, tags)
 
@@ -133,8 +186,15 @@ func versionsExistInGitTags(pkg string, versions []string, eco string, repoURL s
 
 	versionsMissing := []string{}
 	for _, version := range versions {
-		bare := strings.TrimPrefix(version, "v")
-		if slices.Contains(tags, version) || slices.Contains(tags, bare) || slices.Contains(tags, "v"+bare) {
+		if tags.set[version] {
+			continue
+		}
+		// Strip a single "v" only, so "vv1.2.3" doesn't match "v1.2.3".
+		if bare, ok := strings.CutPrefix(version, "v"); ok {
+			if !strings.HasPrefix(bare, "v") && tags.set[bare] {
+				continue
+			}
+		} else if tags.set["v"+version] {
 			continue
 		}
 		versionsMissing = append(versionsMissing, version)
@@ -145,7 +205,7 @@ func versionsExistInGitTags(pkg string, versions []string, eco string, repoURL s
 			Package:   pkg,
 			Ecosystem: eco,
 			Missing:   versionsMissing,
-			Known:     slices.Clone(tags),
+			Known:     slices.Clone(tags.list),
 		}
 	}
 
