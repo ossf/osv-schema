@@ -41,6 +41,20 @@ func TestAffectedField(t *testing.T) {
 			},
 			wantFindings: []CheckError{{Message: "Invalid Affected: affected field cannot be null or empty"}},
 		},
+		{
+			name: "Whitespace empty affected array",
+			args: args{
+				json: parseJSON(`{"affected": [ ]}`),
+			},
+			wantFindings: []CheckError{{Message: "Invalid Affected: affected field cannot be null or empty"}},
+		},
+		{
+			name: "Null affected is left to schema check",
+			args: args{
+				json: parseJSON(`{"affected": null}`),
+			},
+			wantFindings: nil,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -496,6 +510,18 @@ func TestAffectedHasVersionsCheck(t *testing.T) {
 			wantFindings: []CheckError{
 				{Message: "Invalid Affected: affected[0] (npm/bar) has no ranges or versions, so it matches no version"},
 				{Message: "Invalid Affected: affected[2] (Go/example.com/baz) has no ranges or versions, so it matches no version"},
+			},
+		},
+		{
+			name:         "package with null element in versions",
+			jsonData:     `{"affected": [{"package": {"ecosystem": "npm", "name": "bar"}, "versions": [null]}]}`,
+			wantFindings: nil,
+		},
+		{
+			name:     "package with whitespace empty ranges and versions",
+			jsonData: `{"affected": [{"package": {"ecosystem": "npm", "name": "bar"}, "ranges": [ ], "versions": [ ]}]}`,
+			wantFindings: []CheckError{
+				{Message: "Invalid Affected: affected[0] (npm/bar) has no ranges or versions, so it matches no version"},
 			},
 		},
 		{
