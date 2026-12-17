@@ -183,7 +183,9 @@ func versionsExistInGo(pkg string, versions []string) error {
 			// checking for that instead of skipping.
 			continue
 		}
-		if slices.Contains(versionsInGo, semver.Canonical("v"+versionToCheckFor)) {
+		// Canonical drops build metadata, but the proxy lists "+incompatible".
+		v := "v" + versionToCheckFor
+		if slices.Contains(versionsInGo, semver.Canonical(v)+semver.Build(v)) {
 			continue
 		}
 		versionsMissing = append(versionsMissing, versionToCheckFor)
