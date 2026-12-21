@@ -1551,7 +1551,7 @@ credit types:
 - `OTHER`: any other type or role that does not fall under the categories described above.
 
 These values and their definitions correspond directly to the credit types defined in the
-[MITRE CVE specification](https://cveproject.github.io/cve-schema/schema/v5.0/docs/#collapseDescription_oneOf_i0_containers_cna_credits_items_type).
+[MITRE CVE specification](https://cveproject.github.io/cve-schema/schema/docs/#collapseDescription_oneOf_i0_containers_cna_credits_items_type).
 
 #### Examples
 
@@ -1983,7 +1983,7 @@ one (similar to the Hackage example, but changing ecosystem to `"GHC"`):
 ## R CRAN & Bioconductor vulnerability
 
 R currently has a [community vulnerability
-database](https://github.com/rconsortium/r-advisory-db) using this format. Here is an
+database](https://github.com/RConsortium/r-advisory-database) using this format. Here is an
 example encoding of a vulnerability entry.
 
 ```json
