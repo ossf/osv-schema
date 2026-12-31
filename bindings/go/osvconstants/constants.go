@@ -27,6 +27,7 @@ const (
 	EcosystemGitHubActions              Ecosystem = "GitHub Actions"
 	EcosystemGo                         Ecosystem = "Go"
 	EcosystemHackage                    Ecosystem = "Hackage"
+	EcosystemHarnessapk                 Ecosystem = "Harness apk"
 	EcosystemHex                        Ecosystem = "Hex"
 	EcosystemHomebrew                   Ecosystem = "Homebrew"
 	EcosystemJulia                      Ecosystem = "Julia"
