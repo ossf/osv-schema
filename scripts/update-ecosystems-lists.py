@@ -101,6 +101,9 @@ def convert_to_go_constant_name(name: str) -> str:
   if name == 'npm':
     return 'EcosystemNPM'
 
+  if name == 'Harness apk':
+    return 'EcosystemHarnessAPK'
+
   name = name[0].upper() + name[1:]
   name = name.replace('-', '').replace(' ', '')
 
